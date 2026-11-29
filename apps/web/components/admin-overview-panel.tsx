@@ -34,6 +34,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { BookingFilterBar, applyFilters, type SortDir } from "@/components/booking-filter-bar"
 import { TrendingUp, DollarSign, CalendarDays, Users, Award, Activity, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Search, Clock, CheckCircle, XCircle, AlertCircle } from "lucide-react"
 import { LocalTime } from "@/components/local-time"
+import { RankMedal } from "@/components/rank-medal"
 
 type Props = {
   members: AdminMember[]
@@ -194,31 +195,30 @@ export function AdminOverviewPanel({ members, bookings, workers }: Props) {
       </div>
 
       {/* This month KPIs */}
-      <Card className="border-2 border-foreground/20">
+      <Card>
         <CardContent className="pt-2">
           <div className="mb-3 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-base font-bold text-foreground">
-              <CalendarDays className="size-[17px] text-primary" />
+              <CalendarDays className="size-[17px] text-chart-2" />
               Bookings this month
             </div>
             <span className="text-5xl font-bold">{thisMonth.length}</span>
           </div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {[
-              { key: "pending", label: "Pending", value: pendingCount, bgVar: "--tile-pending-bg", textVar: "--tile-pending-text" },
-              { key: "confirmed", label: "Confirmed", value: confirmedCount, bgVar: "--tile-confirmed-bg", textVar: "--tile-confirmed-text" },
-              { key: "completed", label: "Completed", value: completedCount, bgVar: "--tile-completed-bg", textVar: "--tile-completed-text" },
-              { key: "cancelled", label: "Cancelled", value: cancelledCount, bgVar: "--tile-cancelled-bg", textVar: "--tile-cancelled-text" },
+              { key: "pending", label: "Pending", value: pendingCount, color: "var(--tile-pending-text)" },
+              { key: "confirmed", label: "Confirmed", value: confirmedCount, color: "var(--tile-confirmed-text)" },
+              { key: "completed", label: "Completed", value: completedCount, color: "var(--tile-completed-text)" },
+              { key: "cancelled", label: "Cancelled", value: cancelledCount, color: "var(--tile-cancelled-text)" },
             ].map((t) => (
               <button
                 key={t.key}
                 type="button"
                 onClick={() => { setSheetStatusFilter(t.key); setSheetOpen(true) }}
-                style={{ backgroundColor: `var(${t.bgVar})`, color: `var(${t.textVar})`, borderColor: `var(${t.textVar})` }}
-                className="rounded-lg border px-2 py-2.5 text-center transition-opacity hover:opacity-80"
+                className="rounded-lg border bg-background px-2 py-2.5 text-center transition-colors hover:border-primary/40"
               >
-                <div className="text-lg font-bold">{t.value}</div>
-                <div className="text-[10px] font-semibold uppercase tracking-wide">{t.label}</div>
+                <div className="text-lg font-bold" style={{ color: t.color }}>{t.value}</div>
+                <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{t.label}</div>
               </button>
             ))}
           </div>
@@ -230,7 +230,7 @@ export function AdminOverviewPanel({ members, bookings, workers }: Props) {
 
       <div className="grid gap-4 sm:grid-cols-3">
         <KpiCard
-          icon={<DollarSign className="size-4 text-green-600" />}
+          icon={<DollarSign className="size-4 text-green-600 dark:text-green-400" />}
           label="Gross revenue this month"
           value={`$${fmtMoney(revenue)}`}
           sub={`${completed.length} sessions · incl. late cancels`}
@@ -238,20 +238,18 @@ export function AdminOverviewPanel({ members, bookings, workers }: Props) {
           onClick={() => setRevenueSheetOpen(true)}
         />
         <KpiCard
-          icon={<TrendingUp className="size-4 text-primary" />}
+          icon={<TrendingUp className="size-4 text-chart-2" />}
           label="Margin this month"
           value={`$${fmtMoney(margin)}`}
           sub={`Owed $${fmtMoney(payOwed)}`}
-          highlight={margin >= 0 ? "green" : "red"}
+          highlight={margin < 0 ? "red" : undefined}
           onClick={() => setMarginSheetOpen(true)}
-          borderClass="border-primary/40"
         />
         <KpiCard
-          icon={<Activity className="size-4 text-white" />}
+          icon={<Activity className="size-4 text-muted-foreground" />}
           label="All-time gross revenue*"
           value={`$${fmtMoney(allRevenue)}`}
           sub={`${allCompleted.length} completed sessions`}
-          borderClass="border-white"
         />
       </div>
       {firstBookingLabel && (
@@ -260,10 +258,10 @@ export function AdminOverviewPanel({ members, bookings, workers }: Props) {
 
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Top PrepMasters this month */}
-        <Card>
+        <Card className="min-w-0">
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-2 text-base">
-              <Award className="size-4 text-primary" />
+              <Award className="size-4 text-chart-2" />
               Top PrepMasters this month*
             </CardTitle>
           </CardHeader>
@@ -271,33 +269,37 @@ export function AdminOverviewPanel({ members, bookings, workers }: Props) {
             {topPMs.length === 0 ? (
               <p className="text-sm text-muted-foreground">No completed sessions yet this month.</p>
             ) : (
-              <ul className="flex flex-col gap-2">
+              <div className="-mx-1 flex snap-x snap-mandatory gap-3 overflow-x-auto px-1 pb-2">
                 {topPMs.map(([name, count], i) => {
                   const worker = workers.find((w) => w.name === name)
-                  const pay = count * (worker?.hourlyRate ?? 0)
+                  const initials = name.split(/\s+/).map((p) => p[0]).filter(Boolean).slice(0, 2).join("").toUpperCase()
                   return (
-                    <li
+                    <button
                       key={name}
-                      className={`flex items-center justify-between gap-3 rounded-md border px-3 py-2.5 text-sm ${worker ? "cursor-pointer transition-colors hover:border-primary/40 hover:bg-muted/40" : ""}`}
-                      onClick={worker ? () => router.push(`/admin?tab=prep-masters&worker=${worker.id}`) : undefined}
+                      type="button"
+                      disabled={!worker}
+                      onClick={() => worker && router.push(`/admin?tab=prep-masters&worker=${worker.id}`)}
+                      className="flex w-[calc((100%-1.5rem)/3)] min-w-[7.5rem] shrink-0 snap-start flex-col items-center gap-1.5 rounded-xl border bg-background px-2 pb-3 pt-4 text-center transition-colors enabled:hover:border-primary/40"
                     >
-                      <div className="flex items-center gap-3">
-                        <span className="flex size-6 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary">
-                          {i + 1}
-                        </span>
-                        <div>
-                          <p className="font-medium">{name}</p>
-                          {worker?.region && <p className="text-xs text-muted-foreground">{worker.region}</p>}
-                        </div>
+                      <div className="relative">
+                        {worker?.photoUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={worker.photoUrl} alt="" className="size-16 rounded-full object-cover" />
+                        ) : (
+                          <div className="flex size-16 items-center justify-center rounded-full bg-primary/15 text-lg font-bold text-primary">{initials}</div>
+                        )}
+                        {i < 3 ? (
+                          <span className="absolute -bottom-1 -right-2"><RankMedal rank={(i + 1) as 1 | 2 | 3} size={22} /></span>
+                        ) : (
+                          <span className="absolute -bottom-0.5 -right-1 flex size-6 items-center justify-center rounded-full border-2 border-background bg-[#6b2a7a] text-[11px] font-bold text-white dark:bg-[#d4a5f0] dark:text-[#14111c]">{i + 1}</span>
+                        )}
                       </div>
-                      <div className="text-right">
-                        <p className="font-semibold">{count} session{count !== 1 ? "s" : ""}</p>
-                        <p className="text-xs text-muted-foreground">${fmtMoney(pay)} pay</p>
-                      </div>
-                    </li>
+                      <p className="line-clamp-2 text-sm font-semibold leading-tight">{name}</p>
+                      <p className="text-xs text-muted-foreground">{count} session{count !== 1 ? "s" : ""}</p>
+                    </button>
                   )
                 })}
-              </ul>
+              </div>
             )}
             <p className="mt-3 text-[11px] text-muted-foreground">*All sessions shown are completed sessions.</p>
           </CardContent>
@@ -307,74 +309,98 @@ export function AdminOverviewPanel({ members, bookings, workers }: Props) {
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-2 text-base">
-              <Users className="size-4 text-primary" />
+              <Users className="size-4 text-chart-2" />
               Roster snapshot
             </CardTitle>
           </CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            <RosterRow label="Total members" value={activeMembers} icon={<Users className="size-3.5" />} />
-            <RosterRow label="Active PrepMasters" value={activePMs} icon={<CheckCircle className="size-3.5" />} />
-            <RosterRow label="Inactive PrepMasters" value={workers.filter((w) => !w.active).length} icon={<XCircle className="size-3.5" />} />
-            <div className="mt-2 border-t pt-3">
-              <p className="mb-2 text-xs font-medium text-muted-foreground uppercase tracking-wide">All-time bookings by status</p>
-              <div className="flex flex-col gap-1.5">
-                <RosterRow label="Completed" value={allCompleted.length} icon={<CheckCircle className="size-3.5" />} />
-                <RosterRow label="Cancelled" value={bookings.filter((b) => b.status.toLowerCase().startsWith("cancelled")).length} icon={<XCircle className="size-3.5" />} />
-                <RosterRow label="Pending" value={bookings.filter((b) => b.status.toLowerCase() === "pending").length} icon={<AlertCircle className="size-3.5" />} />
-              </div>
-            </div>
-            <div className="mt-2 border-t pt-3">
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Compare to</p>
-                <select
-                  value={compareKey}
-                  onChange={(e) => setCompareMonthKey(e.target.value)}
-                  className="rounded-md border bg-background px-2 py-1 text-xs font-medium"
-                >
-                  {!availableCompareMonths.includes(defaultCompareKey) && (
-                    <option value={defaultCompareKey}>{monthLabel(defaultCompareKey)}</option>
-                  )}
-                  {availableCompareMonths.map((k) => (
-                    <option key={k} value={k}>{monthLabel(k)}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between text-sm">
-                  <span className="flex items-center gap-1.5 text-muted-foreground">
-                    <CalendarDays className="size-3.5" />
-                    Bookings
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold">{thisMonth.length}</span>
-                    <span className="text-xs text-muted-foreground">vs {compareMonth.length}</span>
-                    <MomChange current={thisMonth.length} previous={compareMonth.length} />
+          <CardContent className="flex flex-col gap-4">
+            {(() => {
+              const inactivePMs = workers.length - activePMs
+              const nCompleted = allCompleted.length
+              const nCancelled = bookings.filter((b) => b.status.toLowerCase().startsWith("cancelled")).length
+              const nPending = bookings.filter((b) => b.status.toLowerCase() === "pending").length
+              const total = Math.max(1, nCompleted + nCancelled + nPending)
+              const statuses = [
+                { label: "Completed", n: nCompleted, color: "var(--tile-completed-text)" },
+                { label: "Cancelled", n: nCancelled, color: "var(--tile-cancelled-text)" },
+                { label: "Pending", n: nPending, color: "var(--tile-pending-text)" },
+              ]
+              const roster = [
+                { label: "Members", n: activeMembers, color: "var(--chart-3)", tab: "members" },
+                { label: "Active PMs", n: activePMs, color: "var(--chart-2)", tab: "prep-masters" },
+                { label: "Inactive PMs", n: inactivePMs, color: "var(--muted-foreground)", tab: null },
+              ]
+              const compare = [
+                { label: "Bookings", cur: thisMonth.length, prev: compareMonth.length, fmt: (n: number) => String(n) },
+                { label: "Revenue", cur: revenue, prev: compareMonthRevenue, fmt: (n: number) => `$${fmtMoney(n)}` },
+                { label: "Completed", cur: completed.length, prev: compareMonthCompleted.length, fmt: (n: number) => String(n) },
+              ]
+              return (
+                <>
+                  <div className="grid grid-cols-3 gap-2">
+                    {roster.map((t) => (
+                      <button
+                        key={t.label}
+                        type="button"
+                        disabled={!t.tab}
+                        onClick={() => t.tab && router.push(`/admin?tab=${t.tab}`)}
+                        style={{ borderTopColor: t.color }}
+                        className="rounded-lg border border-t-[3px] bg-background px-3 py-2 text-left transition-colors enabled:hover:bg-muted/50"
+                      >
+                        <div className="font-heading text-2xl font-bold">{t.n}</div>
+                        <div className="text-xs text-muted-foreground">{t.label}</div>
+                      </button>
+                    ))}
                   </div>
-                </div>
-                <div className="flex items-center justify-between text-sm">
-                  <span className="flex items-center gap-1.5 text-muted-foreground">
-                    <DollarSign className="size-3.5" />
-                    Revenue
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold">${fmtMoney(revenue)}</span>
-                    <span className="text-xs text-muted-foreground">vs ${fmtMoney(compareMonthRevenue)}</span>
-                    <MomChange current={revenue} previous={compareMonthRevenue} />
+
+                  <div>
+                    <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">All-time bookings by status</p>
+                    <div className="flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-border">
+                      {statuses.filter((x) => x.n > 0).map((x) => (
+                        <div key={x.label} style={{ flex: x.n / total, backgroundColor: x.color }} />
+                      ))}
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+                      {statuses.map((x) => (
+                        <span key={x.label} className="flex items-center gap-1.5">
+                          <span className="size-2 rounded-full" style={{ backgroundColor: x.color }} />
+                          <span className="text-muted-foreground">{x.label}</span>
+                          <span className="font-semibold tabular-nums">{x.n}</span>
+                        </span>
+                      ))}
+                    </div>
                   </div>
-                </div>
-                <div className="flex items-center justify-between text-sm">
-                  <span className="flex items-center gap-1.5 text-muted-foreground">
-                    <CheckCircle className="size-3.5" />
-                    Completed sessions
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold">{completed.length}</span>
-                    <span className="text-xs text-muted-foreground">vs {compareMonthCompleted.length}</span>
-                    <MomChange current={completed.length} previous={compareMonthCompleted.length} />
+
+                  <div>
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">This month vs</p>
+                      <select
+                        value={compareKey}
+                        onChange={(e) => setCompareMonthKey(e.target.value)}
+                        className="rounded-md border bg-background px-2 py-1 text-xs font-medium"
+                      >
+                        {!availableCompareMonths.includes(defaultCompareKey) && (
+                          <option value={defaultCompareKey}>{monthLabel(defaultCompareKey)}</option>
+                        )}
+                        {availableCompareMonths.map((k) => (
+                          <option key={k} value={k}>{monthLabel(k)}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      {compare.map((c) => (
+                        <div key={c.label} className="flex min-w-0 flex-col items-start gap-0.5 rounded-lg border bg-background p-2.5">
+                          <span className="text-xs text-muted-foreground">{c.label}</span>
+                          <span className="w-full truncate font-heading text-xl font-bold tabular-nums">{c.fmt(c.cur)}</span>
+                          <span className="text-[11px] text-muted-foreground">vs {c.fmt(c.prev)}</span>
+                          <MomChange current={c.cur} previous={c.prev} />
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              </div>
-            </div>
+                </>
+              )
+            })()}
           </CardContent>
         </Card>
       </div>
@@ -658,9 +684,7 @@ function KpiCard({
   onClick?: () => void
   borderClass?: string
 }) {
-  const baseClass = borderClass
-    ? `border-2 ${borderClass}`
-    : highlight === "green" ? "border-2 border-green-500/30" : highlight === "red" ? "border-2 border-red-500/30" : ""
+  const baseClass = borderClass ? `border-2 ${borderClass}` : ""
   const inner = (
     <>
       <CardHeader className="pb-1">
@@ -670,7 +694,7 @@ function KpiCard({
         </CardTitle>
       </CardHeader>
       <CardContent>
-        <p className={`font-heading text-2xl font-bold ${highlight === "green" ? "text-green-700" : highlight === "red" ? "text-red-600" : ""}`}>
+        <p className={`font-heading text-2xl font-bold ${highlight === "green" ? "text-green-700 dark:text-green-400" : highlight === "red" ? "text-red-600" : ""}`}>
           {value}
         </p>
         {sub && <p className="mt-0.5 text-xs text-muted-foreground">{sub}</p>}
