@@ -8,7 +8,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context"
 import {
   Search, ChevronDown, ChevronUp, Plus, X, ArrowLeft,
-  DollarSign, CalendarDays, User, Mail, Phone, Home, ChevronRight, GraduationCap,
+  DollarSign, CalendarDays, User, Mail, Phone, Home, ChevronRight, ChevronLeft, GraduationCap,
 } from "lucide-react-native"
 import { SPACING, RADIUS, initials } from "@/constants/theme"
 import { useColors } from "@/lib/theme-context"
@@ -261,6 +261,18 @@ function PrepMasterProfile({ worker, bookings, onBack, onSaved, onDeleted }: {
   const totalPay = completed.reduce((sum, b) => sum + payPerSession * (SESSION_DURATION_FRACTION[b.sessionType ?? ""] ?? 1), 0)
   const totalRevenue = completed.reduce((sum, b) => sum + sessionRevenue(b.sessionType), 0)
   const margin = totalRevenue - totalPay
+  // Pay owed for one month at a time; starts on the current month.
+  const [payMonth, setPayMonth] = useState(() => {
+    const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`
+  })
+  const shiftPayMonth = (delta: number) => {
+    const [y, m] = payMonth.split("-").map(Number)
+    const d = new Date(y, m - 1 + delta, 1)
+    setPayMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`)
+  }
+  const payMonthLabel = (() => { const [y, m] = payMonth.split("-").map(Number); return new Date(y, m - 1, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" }) })()
+  const monthCompleted = completed.filter((b) => b.date?.startsWith(payMonth))
+  const monthPay = monthCompleted.reduce((sum, b) => sum + payPerSession * (SESSION_DURATION_FRACTION[b.sessionType ?? ""] ?? 1), 0)
   const months = Array.from(new Set(bookings.map((b) => b.date?.slice(0, 7)).filter(Boolean))).sort().reverse()
   const filteredBookings = (filterMonth ? bookings.filter((b) => b.date?.startsWith(filterMonth)) : bookings)
     .slice()
@@ -360,10 +372,15 @@ function PrepMasterProfile({ worker, bookings, onBack, onSaved, onDeleted }: {
         {bookings.length > 0 && (
           <View style={styles.section}>
             <View style={styles.sectionHeader}><DollarSign size={14} color={COLORS.textMuted} /><Text style={styles.sectionTitle}>Payroll</Text></View>
+            <View style={styles.monthBar}>
+              <TouchableOpacity onPress={() => shiftPayMonth(-1)} hitSlop={10} accessibilityLabel="Previous month"><ChevronLeft size={20} color={COLORS.textSecondary} /></TouchableOpacity>
+              <Text style={styles.monthBarText}>{payMonthLabel}</Text>
+              <TouchableOpacity onPress={() => shiftPayMonth(1)} hitSlop={10} accessibilityLabel="Next month"><ChevronRight size={20} color={COLORS.textSecondary} /></TouchableOpacity>
+            </View>
             <View style={styles.statGrid}>
               <StatTile label="Pay rate / session" value={fmt(payPerSession)} />
               <StatTile label="Total sessions" value={String(completed.length)} />
-              <StatTile label="Total pay owed" value={fmt(totalPay)} highlight />
+              <StatTile label="Pay owed this month" value={fmt(monthPay)} sub={`${monthCompleted.length} session${monthCompleted.length === 1 ? "" : "s"} · All-time ${fmt(totalPay)}`} highlight />
               <StatTile label="Gross revenue" value={fmt(totalRevenue)} sub={`Margin ${fmt(margin)}`} />
             </View>
             <View style={styles.priceBreakdown}>
@@ -623,6 +640,8 @@ function makeStyles(COLORS: ReturnType<typeof useColors>) {
     deleteTiny: { fontSize: 12, color: COLORS.red, fontWeight: "500" },
     btnDisabled: { opacity: 0.4 },
     statGrid: { flexDirection: "row", flexWrap: "wrap", gap: SPACING.sm },
+    monthBar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: COLORS.background, borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.sm, paddingHorizontal: SPACING.md, paddingVertical: SPACING.sm, marginBottom: SPACING.sm },
+    monthBarText: { fontSize: 15, fontWeight: "700", color: COLORS.text },
     statTile: { flex: 1, minWidth: "45%", borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.sm, padding: SPACING.sm, backgroundColor: COLORS.background },
     statLabel: { fontSize: 11, color: COLORS.textMuted },
     statValue: { fontSize: 18, fontWeight: "700", color: COLORS.text, marginTop: 2 },
