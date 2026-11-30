@@ -171,7 +171,7 @@ export const auth = betterAuth({
     disableCSRFCheck: true,
   },
   session: {
-    expiresIn: 60 * 60 * 24 * 7, // 7 days
+    expiresIn: 60 * 60 * 24 * 60, // 60 days — PMs may not open the app for a week+
     updateAge: 60 * 60 * 24, // 1 day
   },
   accountLinking: {
