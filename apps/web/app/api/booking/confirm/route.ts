@@ -142,6 +142,7 @@ export async function GET(req: NextRequest) {
         clients = await appBase.list<ClientFields>(TABLES.clients, {
           filterByFormula: `{User ID} = '${userId.replace(/'/g, "\\'")}'`,
           maxRecords: 1,
+          revalidate: 0,
         })
         const client = clients[0]
         if (client) {

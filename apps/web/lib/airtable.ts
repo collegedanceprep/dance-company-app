@@ -229,10 +229,10 @@ async function update<T>(
   })
 }
 
-async function get<T>(table: string, id: string): Promise<AirtableRecord<T>> {
+async function get<T>(table: string, id: string, revalidate = 30): Promise<AirtableRecord<T>> {
   return airtableFetch(`${encodeURIComponent(table)}/${id}`, {
     method: "GET",
-    revalidate: 30,
+    revalidate,
   })
 }
 
@@ -844,6 +844,11 @@ export async function refundBookingCredit(
   usedSingleCredit: boolean,
   userId?: string,
 ): Promise<void> {
+  // Always add to the LIVE balance. The balance a caller passes in may come from
+  // a cached read (up to 15–30s old, longer on quiet routes), and refunding on
+  // top of a stale balance silently overwrites credits bought in the meantime.
+  const live = await get<ClientFields>(TABLES.clients, clientId, 0).catch(() => null)
+  if (live) clientFields = live.fields
   if (usedSingleCredit) {
     const field = SINGLE_CREDIT_FIELD[sessionType]
     if (!field) {
