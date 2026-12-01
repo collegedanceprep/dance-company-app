@@ -238,7 +238,15 @@ function BookingStep({
   const canConfirm = selectedDate && selectedTime && activeDuration && (effectivePlan || noStructuredCredits) && !confirming
 
   function handleConfirm() {
-    if (!selectedDate || !selectedTime || !activeDuration) return
+    if (confirming) return
+    if (!selectedDate || !selectedTime || !activeDuration) {
+      Alert.alert("Almost there", !selectedDate ? "Pick a date first." : !selectedTime ? "Pick a time first." : "Choose a session length first.")
+      return
+    }
+    if (!effectivePlan && !noStructuredCredits) {
+      Alert.alert("No credits", "We couldn't find an active credit on your account. Please pull down to refresh, or check the Plans tab.")
+      return
+    }
     onConfirm({ date: selectedDate, time: selectedTime, notes, planId: effectivePlan?.id, planSessions: effectivePlan?.sessions, sessionType: activeDuration })
   }
 
@@ -248,7 +256,7 @@ function BookingStep({
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-      <ScrollView contentContainerStyle={styles.bookingScroll} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={styles.bookingScroll} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {showPlanPicker && (
           <View style={styles.section}>
             <Text style={styles.sectionLabel}>1. Choose your credit</Text>
@@ -370,18 +378,20 @@ function BookingStep({
           <Text style={styles.sectionLabel}>{showPlanPicker ? "4" : "3"}. Anything we should know?</Text>
           <TextInput style={styles.notesInput} placeholder="Goals for the session, focus areas, choreography you're working on…" placeholderTextColor={COLORS.textMuted} value={notes} onChangeText={setNotes} multiline numberOfLines={3} textAlignVertical="top" />
         </View>
-        <View style={styles.confirmBar}>
-          {selectedDate && selectedTime ? (
-            <View style={{ flex: 1 }}>
-              <Text style={styles.confirmDate}>{new Date(`${selectedDate}T00:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })} · {selectedDaySlots ? (Array.from(selectedDaySlots.localToPmSlot.entries()).find(([, pm]) => pm === selectedTime)?.[0] ?? selectedTime) : selectedTime}{activeDuration ? ` · ${DURATIONS.find((d) => d.value === activeDuration)?.label}` : ""}</Text>
-              <Text style={styles.confirmWith}>with {detail.coach.name}</Text>
-            </View>
-          ) : <Text style={[styles.confirmWith, { flex: 1 }]}>Select a date, time, and length to continue.</Text>}
-          <TouchableOpacity style={[styles.confirmBtn, !canConfirm && { opacity: 0.4 }]} onPress={handleConfirm} disabled={!canConfirm} activeOpacity={0.8}>
-            {confirming ? <ActivityIndicator size="small" color="#fff" /> : <><Check size={16} color="#fff" /><Text style={styles.confirmBtnText}>Confirm</Text></>}
-          </TouchableOpacity>
-        </View>
       </ScrollView>
+      <View style={styles.confirmDock}>
+        <View style={styles.confirmBar}>
+            {selectedDate && selectedTime ? (
+              <View style={{ flex: 1 }}>
+                <Text style={styles.confirmDate}>{new Date(`${selectedDate}T00:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })} · {selectedDaySlots ? (Array.from(selectedDaySlots.localToPmSlot.entries()).find(([, pm]) => pm === selectedTime)?.[0] ?? selectedTime) : selectedTime}{activeDuration ? ` · ${DURATIONS.find((d) => d.value === activeDuration)?.label}` : ""}</Text>
+                <Text style={styles.confirmWith}>with {detail.coach.name}</Text>
+              </View>
+            ) : <Text style={[styles.confirmWith, { flex: 1 }]}>Select a date, time, and length to continue.</Text>}
+            <TouchableOpacity style={[styles.confirmBtn, !canConfirm && { opacity: 0.4 }]} onPress={handleConfirm} disabled={confirming} activeOpacity={0.8}>
+              {confirming ? <ActivityIndicator size="small" color="#fff" /> : <><Check size={16} color="#fff" /><Text style={styles.confirmBtnText}>Confirm</Text></>}
+            </TouchableOpacity>
+          </View>
+      </View>
     </KeyboardAvoidingView>
   )
 }
@@ -466,17 +476,21 @@ export default function BookScreen() {
   const handleConfirm = useCallback(async (args: {
     date: string; time: string; notes: string; planId?: string; planSessions?: number; sessionType?: string
   }) => {
-    if (!selectedCoach) return
+    if (!selectedCoach) {
+      Alert.alert("Please try again", "Something went wrong loading this PrepMaster. Go back and pick them again.")
+      return
+    }
     const creditCost = CREDIT_COST[args.sessionType ?? "private-60"] ?? 1
     setConfirming(true)
     try {
       const utcDatetime = toUtcDatetime(args.date, args.time)
-      const { data, error } = await authClient.$fetch(`${API_BASE}/api/booking/create`, {
+      const timeoutMs = 25000
+      const { data, error } = await Promise.race([authClient.$fetch(`${API_BASE}/api/booking/create`, {
         method: "POST",
         body: JSON.stringify({ prepMasterId: selectedCoach.id, prepMasterName: selectedCoach.name, date: args.date, time: args.time, utcDatetime: utcDatetime || undefined, notes: args.notes, planId: args.planId, planSessions: args.planSessions, sessionType: args.sessionType }),
         headers: { "Content-Type": "application/json" },
-      })
-      if (error) throw new Error((error as any)?.message ?? "Failed to book")
+      }), new Promise<never>((_, rej) => setTimeout(() => rej(new Error("This is taking too long. Please check your connection and try again.")), timeoutMs))]) as { data: any; error: any }
+      if (error) throw new Error((error as any)?.message ?? (error as any)?.statusText ?? "Failed to book. Please try again.")
       const result = data as { ok: boolean; id?: string; error?: string; creditCost?: number; newCredits?: number }
       if (!result.ok) {
         if (result.error === "NO_CREDITS") {
@@ -546,7 +560,7 @@ function makeStyles(COLORS: ReturnType<typeof useColors>) {
     unavailText: { fontSize: 11, color: COLORS.textMuted, fontWeight: "600" },
     emptyBox: { alignItems: "center", gap: SPACING.sm, paddingTop: SPACING.xl },
     emptyTitle: { fontSize: 15, fontWeight: "600", color: COLORS.textMuted },
-    bookingScroll: { padding: SPACING.md, gap: SPACING.lg, paddingBottom: 120 },
+    bookingScroll: { padding: SPACING.md, gap: SPACING.lg, paddingBottom: SPACING.lg },
     section: { gap: SPACING.sm },
     sectionLabel: { fontSize: 15, fontWeight: "700", color: COLORS.text },
     planOption: { flexDirection: "row", alignItems: "center", gap: SPACING.sm, borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.sm, padding: SPACING.sm, backgroundColor: COLORS.surface },
@@ -577,6 +591,7 @@ function makeStyles(COLORS: ReturnType<typeof useColors>) {
     noDateSelected: { paddingVertical: SPACING.lg, alignItems: "center" },
     noDateText: { fontSize: 13, color: COLORS.textMuted },
     notesInput: { backgroundColor: COLORS.surface, borderRadius: RADIUS.sm, borderWidth: 1, borderColor: COLORS.border, padding: SPACING.sm, fontSize: 14, color: COLORS.text, minHeight: 80 },
+    confirmDock: { paddingHorizontal: SPACING.md, paddingTop: SPACING.sm, paddingBottom: SPACING.md, backgroundColor: COLORS.background, borderTopWidth: 1, borderTopColor: COLORS.border },
     confirmBar: { flexDirection: "row", alignItems: "center", gap: SPACING.sm, backgroundColor: COLORS.surface, borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.border, padding: SPACING.md },
     confirmDate: { fontSize: 14, fontWeight: "600", color: COLORS.text },
     confirmWith: { fontSize: 12, color: COLORS.textMuted },
