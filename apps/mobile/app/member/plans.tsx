@@ -33,7 +33,7 @@ export default function MemberPlansScreen() {
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           <Text style={styles.title}>Your Training, Your Choice!</Text>
-          <Text style={styles.subtitle}>Every session is a full hour, one-on-one with the PrepMaster of your choice.{" "}<Text style={styles.subtitleAccent}>Book more, save more.</Text></Text>
+          <Text style={styles.subtitle}>Every session is a full hour, one-on-one with the PrepMaster of your choice.{" "}<Text style={styles.subtitleAccent}>Book more, save more.</Text>{" "}Use pack credits for shorter sessions, too!</Text>
         </View>
 
         <View style={styles.section}>

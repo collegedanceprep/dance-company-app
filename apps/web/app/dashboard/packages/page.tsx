@@ -17,7 +17,8 @@ export default async function PackagesPage() {
         </h1>
         <p className="mt-3 text-pretty leading-relaxed font-bold">
           Every session is a full hour, one-on-one with the PrepMaster of your choice.{" "}
-          <span className="text-primary">Book more, save more.</span>
+          <span className="text-primary">Book more, save more.</span>{" "}
+          Use pack credits for shorter sessions, too!
         </p>
       </div>
 
