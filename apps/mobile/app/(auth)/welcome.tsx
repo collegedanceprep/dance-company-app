@@ -177,7 +177,7 @@ function makeStyles(COLORS: ReturnType<typeof useColors>) {
     topSection: { alignItems: "center", marginBottom: SPACING.xl, paddingTop: SPACING.lg },
     logo: { fontSize: 40, fontWeight: "800", color: COLORS.primary, letterSpacing: 2 },
     logoSub: { fontSize: 13, color: COLORS.text, fontWeight: "500", marginTop: 4, marginBottom: SPACING.lg },
-    heading: { fontSize: 26, fontWeight: "700", color: COLORS.text, marginBottom: 6, textAlign: "center", fontFamily: "Anton_400Regular", textTransform: "uppercase", letterSpacing: 0.5 },
+    heading: { fontSize: 26, color: COLORS.text, marginBottom: 6, textAlign: "center", fontFamily: "Sora_700Bold" },
     sub: { fontSize: 14, color: COLORS.textMuted, textAlign: "center", lineHeight: 20 },
     errorBox: { backgroundColor: COLORS.amberLight, borderRadius: RADIUS.sm, padding: SPACING.sm, marginBottom: SPACING.md },
     errorText: { fontSize: 13, color: COLORS.amber },

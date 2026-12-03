@@ -36,6 +36,7 @@ export async function updateProfile(input: {
   name?: string
   phone: string
   goals: string
+  dreamSchools?: string[]
   parentEmail?: string
   memberName?: string
 }): Promise<{ ok: true } | { ok: false; error: string }> {
@@ -57,6 +58,7 @@ export async function updateProfile(input: {
       ...(input.name ? { Name: input.name } : {}),
       Phone: input.phone,
       Goals: input.goals,
+      ...(input.dreamSchools !== undefined ? { "Dream Schools": input.dreamSchools } : {}),
       ...(input.parentEmail !== undefined ? { "Parent Email": input.parentEmail } : {}),
     })
     revalidatePath("/dashboard/profile")

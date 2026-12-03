@@ -1,3 +1,5 @@
+import { PullRefreshBrand, pullTint } from "@/components/CdpLoader"
+import { CdpLoader } from "@/components/CdpLoader"
 import React, { useCallback, useRef, useState } from "react"
 import { API_BASE } from "@/lib/config"
 import {
@@ -203,7 +205,7 @@ export default function ApprovalsScreen() {
   if (loading) {
     return (
       <SafeAreaView style={styles.safe} edges={["top"]}>
-        <View style={styles.center}><ActivityIndicator color={COLORS.primary} /></View>
+        <View style={styles.center}><CdpLoader /></View>
       </SafeAreaView>
     )
   }
@@ -213,10 +215,11 @@ export default function ApprovalsScreen() {
       <View style={styles.header}>
         <Text style={styles.title}>Approvals</Text>
       </View>
-      <FlatList
+      <PullRefreshBrand refreshing={refreshing} />
+      <FlatList contentInsetAdjustmentBehavior="automatic"
         data={[{ key: "content" }]}
         keyExtractor={(i) => i.key}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.primary} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={pullTint(COLORS.primary)} colors={[COLORS.primary]} />}
         contentContainerStyle={styles.content}
         renderItem={() => (
           <>
@@ -324,7 +327,7 @@ function makeStyles(COLORS: any) {
       paddingTop: SPACING.sm,
       paddingBottom: SPACING.sm,
     },
-    title: { fontSize: 26, fontWeight: "700", color: COLORS.text, fontFamily: "Anton_400Regular", textTransform: "uppercase", letterSpacing: 0.5 },
+    title: { fontSize: 26, color: COLORS.text, fontFamily: "Sora_700Bold" },
     content: { padding: SPACING.md, paddingBottom: SPACING.xl },
     sectionHeader: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: SPACING.sm },
     sectionTitle: { fontSize: 14, fontWeight: "600", color: COLORS.text },

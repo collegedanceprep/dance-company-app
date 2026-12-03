@@ -1,4 +1,5 @@
-import { useEffect, useState, useCallback } from "react"
+import { CdpLoader } from "@/components/CdpLoader"
+import { useEffect, useState, useCallback, useRef } from "react"
 import { API_BASE } from "@/lib/config"
 import { AuthImage } from "@/components/AuthImage"
 import {
@@ -9,7 +10,11 @@ import * as ImagePicker from "expo-image-picker"
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator"
 import { SafeAreaView } from "react-native-safe-area-context"
 import { useRouter, useLocalSearchParams, useFocusEffect } from "expo-router"
-import { Camera, Sparkles, Link, Sun, Moon, Smartphone, CalendarCheck, CalendarX, LayoutDashboard, Users, ShieldCheck, X } from "lucide-react-native"
+import { ViewSwitcher } from "@/components/ViewSwitcher"
+import { DreamSchools } from "@/components/DreamSchools"
+import { useTourTarget, useTourScroller } from "@/lib/tour"
+import { WhatsNewRow } from "@/components/WhatsNewTour"
+import { Camera, Sparkles, Link, Sun, Moon, Smartphone, CalendarCheck, CalendarX, LayoutDashboard, Users, ShieldCheck, X, Mail, Phone, Plus, LogOut } from "lucide-react-native"
 import Svg, { Path } from "react-native-svg"
 import * as SecureStore from "expo-secure-store"
 import * as WebBrowser from "expo-web-browser"
@@ -19,9 +24,15 @@ import { useTheme } from "@/lib/theme-context"
 import type { ThemePreference } from "@/lib/theme-context"
 
 
-type Profile = { recordId: string; name: string; email: string; phone: string; goals: string; creditsRemaining: number; parentEmail?: string; isParentView?: boolean; photoUrl?: string | null }
+type Profile = { recordId: string; name: string; email: string; phone: string; goals: string; dreamSchools?: string[]; creditsRemaining: number; parentEmail?: string; isParentView?: boolean; photoUrl?: string | null }
 
 export default function MemberProfileScreen() {
+  const tPhoto = useTourTarget("member-photo", "member-profile")
+  const tContact = useTourTarget("member-contact", "member-profile")
+  const tGoals = useTourTarget("member-goals", "member-profile")
+  const tDream = useTourTarget("member-dream", "member-profile")
+  const mainScroll = useRef<ScrollView>(null)
+  useTourScroller("member-profile", mainScroll)
   const { data: session } = useSession()
   const router = useRouter()
   const { colors: COLORS, theme, setTheme } = useTheme()
@@ -41,8 +52,23 @@ export default function MemberProfileScreen() {
     return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`
   }
   const [goals, setGoals] = useState("")
+  const [dreamSchools, setDreamSchools] = useState<string[]>([])
   const [parentEmail, setParentEmail] = useState("")
   const [dirty, setDirty] = useState(false)
+  const [newGoal, setNewGoal] = useState("")
+  const [newIcon, setNewIcon] = useState(DEFAULT_GOAL_ICON)
+  const [addingGoal, setAddingGoal] = useState(false)
+  const [iconEditIndex, setIconEditIndex] = useState<number | null>(null)
+  // Goals are stored as one newline-separated string (no schema change); each line is a tile.
+  // A line may start with one icon emoji from GOAL_ICONS, e.g. "🌀 Improve turns" — plain text
+  // everywhere else (web, admin) and no icon prefix means the default icon.
+  const goalList = goals.split("\n").map((g) => g.trim()).filter(Boolean).map(parseGoal)
+  function setGoalList(list: { icon: string; text: string }[]) { setGoals(list.map((g) => `${g.icon} ${g.text}`).join("\n")); setDirty(true) }
+  function addGoal(text: string, icon = newIcon) {
+    const t = text.trim()
+    if (!t || goalList.some((g) => g.text.toLowerCase() === t.toLowerCase())) return
+    setGoalList([...goalList, { icon, text: t }]); setNewGoal(""); setNewIcon(DEFAULT_GOAL_ICON); setAddingGoal(false)
+  }
   const [googleLinking, setGoogleLinking] = useState(false)
   const [isGoogleLinked, setIsGoogleLinked] = useState(false)
   const [calendarConnected, setCalendarConnected] = useState(false)
@@ -71,7 +97,7 @@ export default function MemberProfileScreen() {
       ])
       if (dashResult.error || !dashResult.data) throw new Error((dashResult.error as any)?.statusText ?? "Failed to load")
       const p = (dashResult.data as any).profile as Profile
-      setProfile(p); setName(p.name); setPhotoUrl(p.photoUrl ?? null); setPhone(formatPhone(p.phone ?? "")); setGoals(p.goals); setParentEmail(p.parentEmail ?? ""); setError(null)
+      setProfile(p); setName(p.name); setPhotoUrl(p.photoUrl ?? null); setPhone(formatPhone(p.phone ?? "")); setGoals(p.goals); setDreamSchools(p.dreamSchools ?? []); setParentEmail(p.parentEmail ?? ""); setError(null)
       const accounts = accountsResult.data ?? []
       setIsGoogleLinked(accounts.some((a: any) => a.providerId === "google"))
       if (!meResult.error && meResult.data) setActualRole((meResult.data as any).role ?? null)
@@ -104,7 +130,7 @@ export default function MemberProfileScreen() {
     try {
       const { error: err } = await authClient.$fetch(`${API_BASE}/api/member/profile`, {
         method: "PATCH",
-        body: JSON.stringify({ recordId: profile.recordId, name, phone, goals, parentEmail: parentEmail.trim() || null }),
+        body: JSON.stringify({ recordId: profile.recordId, name, phone, goals, dreamSchools, parentEmail: parentEmail.trim() || null }),
         headers: { "Content-Type": "application/json" },
       })
       if (err) throw new Error((err as any)?.statusText ?? "Failed to save")
@@ -211,7 +237,12 @@ export default function MemberProfileScreen() {
     }
   }
 
-  async function handleSignOut() { await signOut(); router.replace("/(auth)/sign-in") }
+  function handleSignOut() {
+    Alert.alert("Sign out", "Are you sure you want to sign out?", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Sign out", style: "destructive", onPress: async () => { await signOut(); router.replace("/(auth)/landing") } },
+    ])
+  }
 
   function handleDeleteAccount() {
     Alert.alert(
@@ -226,7 +257,7 @@ export default function MemberProfileScreen() {
             try {
               await authClient.$fetch(`${API_BASE}/api/member/delete-account`, { method: "DELETE" })
               await signOut()
-              router.replace("/(auth)/sign-in")
+              router.replace("/(auth)/landing")
             } catch {
               Alert.alert("Error", "Failed to delete account. Please try again.")
             }
@@ -247,7 +278,7 @@ export default function MemberProfileScreen() {
   if (loading) {
     return (
       <SafeAreaView style={styles.safe} edges={["top"]}>
-        <View style={styles.center}><ActivityIndicator size="large" color={COLORS.primary} /></View>
+        <View style={styles.center}><CdpLoader /></View>
       </SafeAreaView>
     )
   }
@@ -255,16 +286,18 @@ export default function MemberProfileScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        <ScrollView contentInsetAdjustmentBehavior="automatic" ref={mainScroll} contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
           <View style={styles.titleRow}>
             <Text style={styles.title}>Profile</Text>
-            <TouchableOpacity onPress={handleDeleteAccount} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-              <Text style={styles.deleteTiny}>Delete Account</Text>
+            <TouchableOpacity style={styles.signOutTop} onPress={handleSignOut} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} activeOpacity={0.8}>
+              <LogOut size={16} color={COLORS.textSecondary} />
+              <Text style={styles.signOutText}>Sign out</Text>
             </TouchableOpacity>
           </View>
           {error ? <View style={styles.errorBox}><Text style={styles.errorText}>{error}</Text></View> : null}
 
           <View style={styles.avatarWrap}>
+            <View ref={tPhoto} collapsable={false}>
             {(() => {
               // Only dancers (and parents managing them) can set a photo; admins previewing don't.
               const canEditPhoto = actualRole === null || actualRole === "dancer"
@@ -288,11 +321,16 @@ export default function MemberProfileScreen() {
                 <TouchableOpacity onPress={handlePhotoPress} disabled={photoBusy} activeOpacity={0.8} accessibilityLabel="Change profile photo">{Avatar}</TouchableOpacity>
               ) : Avatar
             })()}
-            <Text style={styles.avatarName}>{name || session?.user?.name || ""}</Text>
-            <View style={styles.parentBadge}>
-              {profile?.isParentView ? <Users size={12} color={COLORS.accent} /> : <Sparkles size={12} color={COLORS.accent} />}
-              <Text style={styles.parentBadgeText}>{profile?.isParentView ? "Parent" : "Dancer"}</Text>
             </View>
+            <Text style={styles.avatarName}>{name || session?.user?.name || ""}</Text>
+            {actualRole === "admin" || actualRole === "prep_master" ? (
+              <ViewSwitcher current="member" actualRole={actualRole} currentLabel="Member" />
+            ) : (
+              <View style={styles.parentBadge}>
+                {profile?.isParentView ? <Users size={12} color={COLORS.accent} /> : <Sparkles size={12} color={COLORS.accent} />}
+                <Text style={styles.parentBadgeText}>{profile?.isParentView ? "Parent" : "Dancer"}</Text>
+              </View>
+            )}
           </View>
 
           {!isGoogleLinked && !nudgeDismissed && !profile?.isParentView && (
@@ -320,46 +358,113 @@ export default function MemberProfileScreen() {
             </View>
           )}
 
-          {(actualRole === "admin" || actualRole === "prep_master") && (
-            <>
-              <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Switch view</Text></View>
-              <View style={styles.card}>
-                {actualRole === "admin" && (
-                  <>
-                    <TouchableOpacity style={styles.switchRow} onPress={() => router.replace("/admin" as any)} activeOpacity={0.7}>
-                      <LayoutDashboard size={18} color={COLORS.accent} />
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.switchLabel}>Admin view</Text>
-                        <Text style={styles.switchSub}>Manage members and bookings</Text>
-                      </View>
-                    </TouchableOpacity>
-                    <View style={styles.divider} />
-                  </>
-                )}
-                <TouchableOpacity style={styles.switchRow} onPress={() => router.replace("/portal" as any)} activeOpacity={0.7}>
-                  <ShieldCheck size={18} color={COLORS.accent} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.switchLabel}>PrepMaster View</Text>
-                    <Text style={styles.switchSub}>See the app as a Prep Master</Text>
-                  </View>
-                </TouchableOpacity>
+          <View style={styles.sectionDivider} />
+          {/* Contact */}
+          <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Contact</Text></View>
+          <View style={styles.card} ref={tContact} collapsable={false}>
+            <View style={styles.infoRow}>
+              <View style={styles.infoIcon}><Mail size={16} color={COLORS.accent} /></View>
+              <View style={styles.infoBody}>
+                <Text style={styles.fieldLabel}>Email</Text>
+                <Text style={styles.fieldInput} selectable>{profile?.email ?? session?.user?.email ?? ""}</Text>
               </View>
-            </>
-          )}
-
-          <View style={styles.card}>
-            <View style={styles.field}>
-              <Text style={styles.fieldLabel}>Email</Text>
-              <Text style={[styles.fieldInput, { color: COLORS.textSecondary }]} selectable>{profile?.email ?? session?.user?.email ?? ""}</Text>
             </View>
             <View style={styles.divider} />
-            <Field label="Phone" value={phone} onChangeText={(v) => { setPhone(formatPhone(v)); setDirty(true) }} keyboardType="phone-pad" COLORS={COLORS} styles={styles} />
+            <View style={styles.infoRow}>
+              <View style={styles.infoIcon}><Phone size={16} color={COLORS.accent} /></View>
+              <View style={styles.infoBody}>
+                <Text style={styles.fieldLabel}>Phone</Text>
+                <TextInput style={styles.fieldInput} value={phone} onChangeText={(v) => { setPhone(formatPhone(v)); setDirty(true) }} keyboardType="phone-pad" placeholder="(555) 555-5555" placeholderTextColor={COLORS.textMuted} />
+              </View>
+            </View>
             <View style={styles.divider} />
-            <Field label="Goals" value={goals} onChangeText={(v) => { setGoals(v); setDirty(true) }} multiline placeholder="e.g. Improve turns, prepare for audition…" COLORS={COLORS} styles={styles} />
-            <View style={styles.divider} />
-            <Field label="Parent Email" value={parentEmail} onChangeText={(v) => { setParentEmail(v); setDirty(true) }} keyboardType="email-address" placeholder="parent@example.com" COLORS={COLORS} styles={styles} />
+            <View style={styles.infoRow}>
+              <View style={styles.infoIcon}><Users size={16} color={COLORS.accent} /></View>
+              <View style={styles.infoBody}>
+                <Text style={styles.fieldLabel}>Parent email</Text>
+                <TextInput style={styles.fieldInput} value={parentEmail} onChangeText={(v) => { setParentEmail(v); setDirty(true) }} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} placeholder="parent@example.com" placeholderTextColor={COLORS.textMuted} />
+              </View>
+            </View>
           </View>
           {!!parentEmail && <Text style={[styles.avatarEmail, { marginTop: -8, fontSize: 11 }]}>Parent can sign in to view this account.</Text>}
+
+          <View style={styles.sectionDivider} />
+          {/* Goals */}
+          <View ref={tGoals} collapsable={false} style={{ gap: SPACING.md }}>
+          <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Training goals</Text></View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} decelerationRate="fast" snapToInterval={GOAL_TILE_W + SPACING.sm} snapToAlignment="start" contentContainerStyle={styles.goalRow} style={styles.goalScroll} keyboardShouldPersistTaps="handled">
+            {goalList.map((g, i) => (
+              <View key={`${g.text}-${i}`} style={styles.goalTile}>
+                <View style={styles.goalTop}>
+                  <TouchableOpacity style={styles.goalIcon} onPress={() => setIconEditIndex(iconEditIndex === i ? null : i)} activeOpacity={0.7} accessibilityLabel={`Change icon for ${g.text}`}>
+                    <Text style={styles.goalEmoji}>{g.icon}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity onPress={() => Alert.alert(
+                    "Delete this goal?",
+                    "Are you sure you want to delete this goal? This can't be undone.",
+                    [
+                      { text: "Cancel", style: "cancel" },
+                      { text: "Delete", style: "destructive", onPress: () => { setGoalList(goalList.filter((_, j) => j !== i)); setIconEditIndex(null) } },
+                    ],
+                  )} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} accessibilityLabel={`Remove goal ${g.text}`}>
+                    <X size={14} color={COLORS.textMuted} />
+                  </TouchableOpacity>
+                </View>
+                <Text style={styles.goalText} numberOfLines={4}>{g.text}</Text>
+              </View>
+            ))}
+            <TouchableOpacity style={[styles.goalTile, styles.goalAddTile]} onPress={() => setAddingGoal(true)} activeOpacity={0.7} accessibilityLabel="Add a goal">
+              <View style={styles.goalIcon}><Plus size={18} color={COLORS.plum} /></View>
+              <Text style={styles.goalAddText}>{goalList.length === 0 ? "Add your first goal" : "Add goal"}</Text>
+            </TouchableOpacity>
+          </ScrollView>
+          </View>
+          {iconEditIndex !== null && goalList[iconEditIndex] && (
+            <View style={styles.addGoalWrap}>
+              <Text style={styles.pickLabel}>Choose an icon for "{goalList[iconEditIndex].text}"</Text>
+              <View style={styles.iconPickRow}>
+                {GOAL_ICONS.map((ic) => (
+                  <TouchableOpacity key={ic} style={[styles.iconPick, goalList[iconEditIndex].icon === ic && styles.iconPickActive]} onPress={() => { setGoalList(goalList.map((g, j) => (j === iconEditIndex ? { ...g, icon: ic } : g))); setIconEditIndex(null) }} activeOpacity={0.7}>
+                    <Text style={styles.iconPickEmoji}>{ic}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+          )}
+          {addingGoal && (
+            <View style={styles.addGoalWrap}>
+              <Text style={styles.pickLabel}>Pick an icon</Text>
+              <View style={styles.iconPickRow}>
+                {GOAL_ICONS.map((ic) => (
+                  <TouchableOpacity key={ic} style={[styles.iconPick, newIcon === ic && styles.iconPickActive]} onPress={() => setNewIcon(ic)} activeOpacity={0.7}>
+                    <Text style={styles.iconPickEmoji}>{ic}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              <View style={styles.addGoalRow}>
+                <TextInput style={styles.addGoalInput} value={newGoal} onChangeText={setNewGoal} placeholder="e.g. Improve turns" placeholderTextColor={COLORS.textMuted} autoFocus returnKeyType="done" onSubmitEditing={() => addGoal(newGoal)} maxLength={80} />
+                <TouchableOpacity style={[styles.addGoalBtn, !newGoal.trim() && { opacity: 0.4 }]} onPress={() => addGoal(newGoal)} disabled={!newGoal.trim()} activeOpacity={0.8}>
+                  <Text style={styles.addGoalBtnText}>Add</Text>
+                </TouchableOpacity>
+              </View>
+              <View style={styles.suggestRow}>
+                {GOAL_SUGGESTIONS.filter((sg) => !goalList.some((g) => g.text.toLowerCase() === sg.toLowerCase())).map((sg) => (
+                  <TouchableOpacity key={sg} style={styles.suggestChip} onPress={() => addGoal(sg)} activeOpacity={0.7}>
+                    <Text style={styles.suggestText}>+ {sg}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+          )}
+
+          <View style={styles.sectionDivider} />
+          <View ref={tDream} collapsable={false} style={{ gap: SPACING.md }}>
+          <View style={{ gap: 4 }}>
+            <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Dream schools</Text></View>
+            <Text style={styles.schoolDisclaimer}>College Dance Prep is not affiliated with or endorsed by any of these schools. Logos are trademarks of their respective institutions and are shown for identification only.</Text>
+          </View>
+          <DreamSchools value={dreamSchools} onChange={(next) => { setDreamSchools(next); setDirty(true) }} />
+          </View>
 
           {dirty && (
             <TouchableOpacity style={[styles.btn, saving && styles.btnDisabled]} onPress={handleSave} disabled={saving} activeOpacity={0.8}>
@@ -367,6 +472,7 @@ export default function MemberProfileScreen() {
             </TouchableOpacity>
           )}
 
+          <View style={styles.sectionDivider} />
           {/* Appearance */}
           <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Appearance</Text></View>
           <View style={styles.themeRow}>
@@ -381,6 +487,7 @@ export default function MemberProfileScreen() {
             })}
           </View>
 
+          <View style={styles.sectionDivider} />
           {/* Connected accounts */}
           <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Connected accounts</Text></View>
           <View style={styles.connectedRow}>
@@ -420,14 +527,25 @@ export default function MemberProfileScreen() {
             </TouchableOpacity>
           )}
 
-          <TouchableOpacity style={styles.signOutBtn} onPress={handleSignOut} activeOpacity={0.8}>
-            <Text style={styles.signOutText}>Sign out</Text>
+          <WhatsNewRow role="member" />
+
+          <TouchableOpacity style={styles.deleteBottom} onPress={handleDeleteAccount} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <Text style={styles.deleteTiny}>Delete Account</Text>
           </TouchableOpacity>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   )
 }
+
+const GOAL_ICONS = ["🎯", "🌀", "🤸", "🩰", "💃", "🔥", "💪", "🏆", "⭐", "✨", "🎭", "🎵"]
+const DEFAULT_GOAL_ICON = "🎯"
+function parseGoal(line: string): { icon: string; text: string } {
+  for (const ic of GOAL_ICONS) if (line.startsWith(ic)) return { icon: ic, text: line.slice(ic.length).trim() || line }
+  return { icon: DEFAULT_GOAL_ICON, text: line }
+}
+const GOAL_TILE_W = 168
+const GOAL_SUGGESTIONS = ["Improve turns", "Audition prep", "Flexibility", "Technique", "Performance", "Stamina", "Choreography"]
 
 function Field({ label, value, onChangeText, multiline, placeholder, keyboardType, COLORS, styles }: {
   label: string; value: string; onChangeText: (v: string) => void
@@ -452,7 +570,7 @@ function makeStyles(COLORS: ReturnType<typeof useTheme>["colors"]) {
     safe: { flex: 1, backgroundColor: COLORS.background },
     center: { flex: 1, justifyContent: "center", alignItems: "center" },
     scroll: { padding: SPACING.md, gap: SPACING.md, paddingBottom: SPACING.xl },
-    title: { fontSize: 26, fontWeight: "700", color: COLORS.text, fontFamily: "Anton_400Regular", textTransform: "uppercase", letterSpacing: 0.5 },
+    title: { fontSize: 26, color: COLORS.text, fontFamily: "Sora_700Bold" },
     errorBox: { backgroundColor: COLORS.redLight, borderRadius: RADIUS.sm, padding: SPACING.sm },
     errorText: { fontSize: 13, color: COLORS.red },
     avatarWrap: { alignItems: "center", gap: SPACING.sm, paddingVertical: SPACING.sm },
@@ -469,11 +587,36 @@ function makeStyles(COLORS: ReturnType<typeof useTheme>["colors"]) {
     fieldInput: { fontSize: 15, color: COLORS.text },
     fieldInputMulti: { minHeight: 72, textAlignVertical: "top" },
     divider: { height: 1, backgroundColor: COLORS.border },
+    infoRow: { flexDirection: "row", alignItems: "center", gap: SPACING.md, padding: SPACING.md },
+    infoIcon: { width: 34, height: 34, borderRadius: 17, backgroundColor: COLORS.accentLight, alignItems: "center", justifyContent: "center" },
+    infoBody: { flex: 1 },
+    goalScroll: { marginHorizontal: -SPACING.md },
+    goalRow: { paddingHorizontal: SPACING.md, gap: SPACING.sm },
+    goalTile: { width: GOAL_TILE_W, minHeight: 112, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.md, padding: SPACING.md, gap: SPACING.sm, justifyContent: "space-between" },
+    goalTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+    goalIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: COLORS.primaryLight, alignItems: "center", justifyContent: "center" },
+    goalText: { fontSize: 15, fontWeight: "700", color: COLORS.text, lineHeight: 20 },
+    goalAddTile: { borderStyle: "dashed", alignItems: "flex-start", justifyContent: "space-between", backgroundColor: "transparent" },
+    goalAddText: { fontSize: 14, fontWeight: "700", color: COLORS.plum },
+    goalEmoji: { fontSize: 17 },
+    pickLabel: { fontSize: 12, fontWeight: "700", color: COLORS.textMuted, textTransform: "uppercase", letterSpacing: 0.6 },
+    iconPickRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    iconPick: { width: 44, height: 44, borderRadius: 22, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, alignItems: "center", justifyContent: "center" },
+    iconPickActive: { borderColor: COLORS.plum, backgroundColor: COLORS.primaryLight, borderWidth: 2 },
+    iconPickEmoji: { fontSize: 20 },
+    addGoalWrap: { gap: SPACING.sm },
+    addGoalRow: { flexDirection: "row", gap: SPACING.sm },
+    addGoalInput: { flex: 1, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.sm, paddingHorizontal: SPACING.md, paddingVertical: 12, fontSize: 15, color: COLORS.text },
+    addGoalBtn: { backgroundColor: COLORS.primary, borderRadius: RADIUS.sm, paddingHorizontal: SPACING.lg, alignItems: "center", justifyContent: "center" },
+    addGoalBtnText: { color: "#fff", fontWeight: "700", fontSize: 15 },
+    suggestRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    suggestChip: { backgroundColor: COLORS.primaryLight, borderRadius: RADIUS.full, paddingHorizontal: 12, paddingVertical: 7 },
+    suggestText: { fontSize: 13, fontWeight: "600", color: COLORS.plum },
     btn: { backgroundColor: COLORS.primary, borderRadius: RADIUS.sm, padding: SPACING.md, alignItems: "center" },
     btnDisabled: { opacity: 0.6 },
     btnText: { color: "#fff", fontSize: 15, fontWeight: "700" },
-    sectionHeader: { marginTop: SPACING.sm },
-    sectionTitle: { fontSize: 13, fontWeight: "700", color: COLORS.textMuted, textTransform: "uppercase", letterSpacing: 0.6 },
+    sectionHeader: {},
+    sectionTitle: { fontSize: 13, fontWeight: "800", color: COLORS.text, textTransform: "uppercase", letterSpacing: 0.6 },
     themeRow: { flexDirection: "row", gap: SPACING.sm },
     themeBtn: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 10, borderRadius: RADIUS.sm, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.surface },
     themeBtnActive: { borderColor: COLORS.plum, backgroundColor: COLORS.primaryLight },
@@ -493,7 +636,11 @@ function makeStyles(COLORS: ReturnType<typeof useTheme>["colors"]) {
     signOutBtn: { borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.sm, padding: SPACING.md, alignItems: "center" },
     signOutText: { fontSize: 15, fontWeight: "600", color: COLORS.textSecondary },
     titleRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+    schoolDisclaimer: { fontSize: 11, lineHeight: 15, color: COLORS.textMuted },
+    sectionDivider: { height: 1, backgroundColor: COLORS.border },
     deleteTiny: { fontSize: 12, color: COLORS.red, fontWeight: "500" },
+    deleteBottom: { alignSelf: "center", marginTop: SPACING.lg, paddingVertical: SPACING.sm },
+    signOutTop: { flexDirection: "row", alignItems: "center", gap: 6, borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.sm, paddingVertical: 6, paddingHorizontal: 12 },
     nudgeBanner: { flexDirection: "row", alignItems: "center", gap: 10, borderRadius: RADIUS.md, borderWidth: 1, borderColor: "rgba(245,158,11,0.25)", backgroundColor: "rgba(245,158,11,0.07)", padding: SPACING.sm, paddingRight: 36 },
     nudgeGIcon: { width: 36, height: 36, borderRadius: RADIUS.sm, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.surface, alignItems: "center", justifyContent: "center", flexShrink: 0 },
     nudgeText: { flex: 1 },

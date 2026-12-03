@@ -53,6 +53,7 @@ export type ClientFields = {
   "User ID"?: string
   Phone?: string
   Goals?: string
+  "Dream Schools"?: string[]
   "Credits Remaining"?: number
   "Single Credits 30"?: number
   "Single Credits 45"?: number
@@ -66,6 +67,7 @@ export { SESSION_TYPE_LABELS } from "@/lib/session-types"
 import type { SessionType } from "@/lib/session-types"
 import { etToUtcIso } from "@/lib/utils"
 import { teamPhotoUrl } from "@/lib/team-photos"
+import { withPmPhotos } from "@/lib/member-photo"
 
 export type BookingFields = {
   Name?: string
@@ -284,12 +286,12 @@ export async function getPrepMasters(): Promise<PrepMaster[]> {
     sort: [{ field: "Full Name", direction: "asc" }],
     revalidate: 30,
   })
-  return records.filter((r) => r.fields.Active !== false).map(toPrepMaster)
+  return withPmPhotos(records.filter((r) => r.fields.Active !== false).map(toPrepMaster))
 }
 
 export async function getPrepMaster(id: string): Promise<PrepMaster | null> {
   try {
-    return toPrepMaster(await get<WorkerFields>(TABLES.workers, id))
+    return (await withPmPhotos([toPrepMaster(await get<WorkerFields>(TABLES.workers, id))]))[0]
   } catch {
     return null
   }
@@ -311,7 +313,7 @@ export async function getPrepMasterByEmail(email: string): Promise<PrepMaster | 
     maxRecords: 1,
     revalidate: 0,
   })
-  return records[0] ? toPrepMaster(records[0]) : null
+  return records[0] ? (await withPmPhotos([toPrepMaster(records[0])]))[0] : null
 }
 
 // --- Prep master portal: bookings + dancer contact (NO pricing) --------------
@@ -760,7 +762,7 @@ export async function adminGetAllWorkers(): Promise<AdminWorker[]> {
     sort: [{ field: "Full Name", direction: "asc" }],
     revalidate: 0,
   })
-  return records.map((r) => ({
+  return withPmPhotos(records.map((r) => ({
     id: r.id,
     name: r.fields["Full Name"] ?? "",
     email: r.fields.Email ?? "",
@@ -773,7 +775,7 @@ export async function adminGetAllWorkers(): Promise<AdminWorker[]> {
     workerRole: r.fields["Role"] ?? "PrepMaster",
     reportsTo: r.fields["Reports to"] ?? "",
     photoUrl: teamPhotoUrl(r.fields["Full Name"]),
-  }))
+  })))
 }
 
 export async function adminUpdateWorker(

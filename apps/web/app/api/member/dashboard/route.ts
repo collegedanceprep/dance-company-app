@@ -54,6 +54,7 @@ export async function GET() {
         email: profile.email,
         phone: profile.phone,
         goals: profile.goals,
+        dreamSchools: profile.dreamSchools,
         creditsRemaining: profile.creditsRemaining,
         singleCredits: profile.singleCredits,
         parentEmail: profile.parentEmail,

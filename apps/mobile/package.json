@@ -8,6 +8,7 @@
     "@expo-google-fonts/anton": "^0.4.2",
     "@expo-google-fonts/geist": "^0.4.2",
     "@expo-google-fonts/sora": "^0.4.2",
+    "@expo/ui": "~56.0.26",
     "better-auth": "^1.6.20",
     "expo": "~56.0.12",
     "expo-apple-authentication": "~56.0.4",

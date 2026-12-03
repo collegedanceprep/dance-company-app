@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react"
-import { useColorScheme } from "react-native"
+import { Appearance, useColorScheme } from "react-native"
 import * as SecureStore from "expo-secure-store"
 import { LIGHT_COLORS, DARK_COLORS } from "@/constants/theme"
 
@@ -33,6 +33,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       // No stored preference → keep dark default (already set above)
     })
   }, [])
+
+  // Keep native controls (Liquid Glass tab bar, switches, sheets) on the app's theme, not just the phone's.
+  useEffect(() => {
+    Appearance.setColorScheme(theme === "system" ? "unspecified" : theme)
+  }, [theme])
 
   const isDark = theme === "dark" || (theme === "system" && systemScheme === "dark")
   const colors = isDark ? DARK_COLORS : LIGHT_COLORS

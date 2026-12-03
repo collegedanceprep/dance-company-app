@@ -13,7 +13,7 @@ export default function DeniedScreen() {
 
   async function handleSignOut() {
     await signOut()
-    router.replace("/(auth)/sign-in")
+    router.replace("/(auth)/landing")
   }
 
   return (
@@ -41,7 +41,7 @@ function makeStyles(COLORS: any) {
     safe: { flex: 1, backgroundColor: COLORS.background },
     container: { flex: 1, alignItems: "center", justifyContent: "center", padding: SPACING.xl, gap: SPACING.lg },
     iconWrap: { width: 80, height: 80, borderRadius: 40, backgroundColor: COLORS.redLight, alignItems: "center", justifyContent: "center" },
-    title: { fontSize: 24, fontWeight: "700", color: COLORS.text, textAlign: "center" },
+    title: { fontFamily: "Sora_700Bold", fontSize: 24, color: COLORS.text, textAlign: "center" },
     body: { fontSize: 15, color: COLORS.textMuted, textAlign: "center", lineHeight: 22 },
     contact: { fontSize: 13, color: COLORS.textMuted, textAlign: "center" },
     signOutBtn: { borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.sm, paddingHorizontal: SPACING.xl, paddingVertical: SPACING.md, marginTop: SPACING.md },

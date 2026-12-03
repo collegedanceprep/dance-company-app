@@ -10,7 +10,7 @@ import { authClient } from "@/lib/auth-client"
 
 const PRIMER_KEY = "notify_primer_seen"
 
-async function getDestination(): Promise<"/(auth)/sign-in" | "/admin" | "/portal" | "/member"> {
+async function getDestination(): Promise<"/(auth)/landing" | "/admin" | "/portal" | "/member"> {
   try {
     const { data } = await authClient.$fetch(`${API_BASE}/api/me`)
     const role = (data as any)?.role ?? "dancer"
@@ -18,7 +18,7 @@ async function getDestination(): Promise<"/(auth)/sign-in" | "/admin" | "/portal
     if (role === "prep_master") return "/portal"
     return "/member"
   } catch {
-    return "/(auth)/sign-in"
+    return "/(auth)/landing"
   }
 }
 
@@ -90,9 +90,8 @@ const styles = (C: ReturnType<typeof useColors>) =>
       justifyContent: "center",
       marginBottom: 8,
     },
-    title: {
+    title: { fontFamily: "Sora_700Bold",
       fontSize: 26,
-      fontWeight: "700",
       color: C.text,
       textAlign: "center",
     },

@@ -1,9 +1,11 @@
+import { PullRefreshBrand, pullTint } from "@/components/CdpLoader"
+import { CdpLoader } from "@/components/CdpLoader"
 import React, { useState, useCallback, useEffect } from "react"
 import { useLocalSearchParams, useRouter } from "expo-router"
 import { API_BASE } from "@/lib/config"
 import {
   View, Text, StyleSheet, TextInput, TouchableOpacity,
-  Modal, ScrollView, RefreshControl, ActivityIndicator, Alert, Switch, FlatList, Image,
+  Modal, ScrollView, RefreshControl, Alert, Switch, FlatList, Image,
 } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 import {
@@ -104,7 +106,7 @@ export default function AdminPrepMastersScreen() {
   if (loading) {
     return (
       <SafeAreaView style={styles.safe} edges={["top"]}>
-        <View style={styles.center}><ActivityIndicator size="large" color={COLORS.primary} /></View>
+        <View style={styles.center}><CdpLoader /></View>
       </SafeAreaView>
     )
   }
@@ -158,9 +160,10 @@ export default function AdminPrepMastersScreen() {
           </ScrollView>
         </View>
       )}
-      <ScrollView
+      <PullRefreshBrand refreshing={refreshing} />
+      <ScrollView contentInsetAdjustmentBehavior="automatic"
         style={{ flex: 1 }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.primary} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={pullTint(COLORS.primary)} colors={[COLORS.primary]} />}
         contentContainerStyle={{ paddingBottom: 100, paddingTop: SPACING.xs }}
       >
         {filtered.length === 0 ? (
@@ -322,7 +325,7 @@ function PrepMasterProfile({ worker, bookings, onBack, onSaved, onDeleted }: {
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
-      <ScrollView contentContainerStyle={styles.profileBody}>
+      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.profileBody}>
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
           <TouchableOpacity style={styles.backBtn} onPress={onBack} activeOpacity={0.7}>
             <ArrowLeft size={16} color={COLORS.accent} /><Text style={styles.backText}>All PrepMasters</Text>
@@ -433,7 +436,7 @@ function PrepMasterProfile({ worker, bookings, onBack, onSaved, onDeleted }: {
                         <TouchableOpacity style={styles.bookingRow} onPress={() => setExpandedBooking(isOpen ? null : b.id)} activeOpacity={0.7}>
                           <View style={{ flex: 1 }}>
                             <Text style={styles.bookingName}>{b.dancerName || b.clientEmail || "Client"}</Text>
-                            <Text style={styles.bookingMeta}>{b.date}{b.time ? ` · ${formatTime(b.time)}` : ""}</Text>
+                            <Text style={styles.bookingMeta}>{b.date}{b.time ? ` · ${formatTime(b.time, b.utcDatetime)}` : ""}</Text>
                             {b.sessionType ? <Text style={styles.bookingSessionType}>{formatSessionType(b.sessionType)}</Text> : null}
                           </View>
                           <View style={[styles.badge, { backgroundColor: bg }]}><Text style={[styles.badgeText, { color: fg }]}>{es}</Text></View>
@@ -466,7 +469,7 @@ function PrepMasterProfile({ worker, bookings, onBack, onSaved, onDeleted }: {
             <Text style={styles.modalTitle}>Select University</Text>
             <TouchableOpacity onPress={() => setUniPickerOpen(false)} hitSlop={8}><X size={22} color={COLORS.text} /></TouchableOpacity>
           </View>
-          <FlatList
+          <FlatList contentInsetAdjustmentBehavior="automatic"
             data={UNIVERSITIES}
             keyExtractor={(item) => item}
             contentContainerStyle={{ padding: SPACING.md, gap: SPACING.sm }}
@@ -499,18 +502,13 @@ function DetailGrid({ b }: { b: AdminBooking }) {
     ? Intl.DateTimeFormat().resolvedOptions().timeZone
     : null
 
-  const localTime = b.utcDatetime
-    ? new Date(b.utcDatetime).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZoneName: "short" })
-    : null
-
   const cells: [string, string][] = [
     ["Dancer", b.dancerName || "—"],
     ["Email", b.clientEmail || "—"],
     ["Date", b.date || "—"],
-    ["Time", b.time ? formatTime(b.time) : "—"],
+    ["Time", b.time ? formatTime(b.time, b.utcDatetime) : "—"],
     ["Session type", b.sessionType ? formatSessionType(b.sessionType) : "—"],
     ["Status", b.status],
-    ...(localTime ? [["Local time", localTime] as [string, string]] : []),
     ...(timezone ? [["Timezone", timezone] as [string, string]] : []),
   ]
 
@@ -574,7 +572,7 @@ function AddPrepMasterForm({ onClose, onSuccess }: { onClose: () => void; onSucc
         <Text style={styles.modalTitle}>Add PrepMaster</Text>
         <TouchableOpacity onPress={onClose} hitSlop={8}><X size={22} color={COLORS.text} /></TouchableOpacity>
       </View>
-      <ScrollView contentContainerStyle={styles.formBody}>
+      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.formBody}>
         <Text style={styles.formHint}>Creates a profile in Airtable and grants sign-in access. They'll see their portal when they log in with this email.</Text>
         <FormField label="Full name *" value={name} onChangeText={setName} placeholder="Jane Doe" />
         <FormField label="Email *" value={email} onChangeText={setEmail} placeholder="jane@example.com" keyboardType="email-address" />

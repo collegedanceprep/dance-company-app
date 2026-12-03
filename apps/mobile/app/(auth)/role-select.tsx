@@ -54,7 +54,7 @@ function makeStyles(COLORS: ReturnType<typeof useColors>) {
     logoWrap: { alignItems: "center", marginBottom: SPACING.xl },
     logo: { fontSize: 40, fontWeight: "800", color: COLORS.primary, letterSpacing: 2 },
     logoSub: { fontSize: 13, color: COLORS.text, fontWeight: "500", marginTop: 4 },
-    heading: { fontSize: 24, fontWeight: "700", color: COLORS.text },
+    heading: { fontFamily: "Sora_700Bold", fontSize: 24, color: COLORS.text },
     sub: { fontSize: 14, color: COLORS.textMuted, marginBottom: SPACING.sm },
     card: { flexDirection: "row", alignItems: "center", gap: SPACING.md, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.md, padding: SPACING.md },
     iconWrap: { width: 52, height: 52, borderRadius: RADIUS.sm, justifyContent: "center", alignItems: "center" },

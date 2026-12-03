@@ -169,17 +169,13 @@ export default function SignInScreen() {
           <Text style={styles.sub}>Sign in to your account</Text>
           {error && <View style={styles.errorBox}><Text style={styles.errorText}>{error}</Text></View>}
           <TouchableOpacity style={[styles.googleBtn, googleLoading && styles.btnDisabled]} onPress={handleGoogleSignIn} disabled={googleLoading || loading || appleLoading} activeOpacity={0.8}>
-            {googleLoading ? <ActivityIndicator color={COLORS.text} size="small" /> : <><Text style={styles.googleIcon}>G</Text><Text style={styles.googleBtnText}>Continue with Google</Text></>}
+            {googleLoading ? <ActivityIndicator color={COLORS.text} size="small" /> : <><Text style={styles.googleIcon}>G</Text><Text style={styles.googleBtnText}>Sign in with Google</Text></>}
           </TouchableOpacity>
           {appleAuthAvailable && (
             <>
-              <AppleAuthentication.AppleAuthenticationButton
-                buttonType={AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN}
-                buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
-                cornerRadius={RADIUS.sm}
-                style={[styles.appleBtn, appleLoading && styles.btnDisabled]}
-                onPress={handleAppleSignIn}
-              />
+              <TouchableOpacity style={[styles.appleBtn, appleLoading && styles.btnDisabled]} onPress={handleAppleSignIn} disabled={appleLoading || loading || googleLoading} activeOpacity={0.85}>
+                {appleLoading ? <ActivityIndicator color="#fff" size="small" /> : <><Text style={styles.appleIcon}>{"\uF8FF"}</Text><Text style={styles.appleBtnText}>Sign in with Apple</Text></>}
+              </TouchableOpacity>
               <Text style={styles.appleNote}>Use the same email as your existing account to sign in.</Text>
             </>
           )}
@@ -212,12 +208,8 @@ export default function SignInScreen() {
             {loading ? <ActivityIndicator color="#fff" size="small" /> : <Text style={styles.btnText}>Sign in</Text>}
           </TouchableOpacity>
           <View style={styles.footer}>
-            <Text style={styles.footerText}>Don't have an account? </Text>
-            <Link href="/(auth)/sign-up" asChild><TouchableOpacity><Text style={styles.footerLink}>Sign up</Text></TouchableOpacity></Link>
-          </View>
-          <View style={styles.footer}>
-            <Text style={styles.footerText}>Signing up as a parent? </Text>
-            <Link href="/(auth)/parent-sign-up" asChild><TouchableOpacity><Text style={styles.footerLink}>Tap here</Text></TouchableOpacity></Link>
+            <Text style={styles.footerText}>New to CDP? </Text>
+            <TouchableOpacity onPress={() => (router.canGoBack() ? router.back() : router.replace("/(auth)/landing"))}><Text style={styles.footerLink}>Create an account</Text></TouchableOpacity>
           </View>
         </View>
       </KeyboardAvoidingView>
@@ -233,12 +225,14 @@ function makeStyles(COLORS: ReturnType<typeof useColors>) {
     logoWrap: { alignItems: "center", marginBottom: SPACING.xl },
     logo: { fontSize: 40, fontWeight: "800", color: COLORS.primary, letterSpacing: 2 },
     logoSub: { fontSize: 13, color: COLORS.text, fontWeight: "500", marginTop: 4 },
-    heading: { fontSize: 26, fontWeight: "700", color: COLORS.text, marginBottom: 4, fontFamily: "Anton_400Regular", textTransform: "uppercase", letterSpacing: 0.5 },
+    heading: { fontSize: 26, color: COLORS.text, marginBottom: 4, fontFamily: "Sora_700Bold" },
     sub: { fontSize: 14, color: COLORS.textMuted, marginBottom: SPACING.lg },
     errorBox: { backgroundColor: COLORS.redLight, borderRadius: RADIUS.sm, padding: SPACING.sm, marginBottom: SPACING.md },
     errorText: { fontSize: 13, color: COLORS.red, fontWeight: "500" },
     googleBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.sm, padding: SPACING.md, marginBottom: SPACING.sm },
-    appleBtn: { height: 50, marginBottom: 6 },
+    appleBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: "#000000", borderWidth: 1, borderColor: "#3a3a3c", borderRadius: RADIUS.sm, padding: SPACING.md, marginBottom: 6 },
+    appleIcon: { fontSize: 18, color: "#ffffff" },
+    appleBtnText: { color: "#ffffff", fontSize: 15, fontWeight: "600" },
     appleNote: { fontSize: 11, color: COLORS.textMuted, textAlign: "center", marginBottom: SPACING.md, lineHeight: 16 },
     googleIcon: { fontSize: 16, fontWeight: "800", color: "#4285F4" },
     googleBtnText: { fontSize: 15, fontWeight: "600", color: COLORS.text },

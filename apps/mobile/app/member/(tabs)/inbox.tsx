@@ -1,8 +1,9 @@
+import { PullRefreshBrand, pullTint } from "@/components/CdpLoader"
+import { CdpLoader } from "@/components/CdpLoader"
 import React, { useCallback, useRef, useState } from "react"
 import { API_BASE } from "@/lib/config"
 import {
-  View, Text, StyleSheet, FlatList, TouchableOpacity,
-  ActivityIndicator, RefreshControl, Animated, PanResponder,
+  View, Text, StyleSheet, FlatList, TouchableOpacity, RefreshControl, Animated, PanResponder,
 } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 import { useFocusEffect, useRouter } from "expo-router"
@@ -208,7 +209,7 @@ export default function InboxScreen() {
   if (loading) {
     return (
       <SafeAreaView style={styles.safe} edges={["top"]}>
-        <View style={styles.center}><ActivityIndicator color={COLORS.primary} /></View>
+        <View style={styles.center}><CdpLoader /></View>
       </SafeAreaView>
     )
   }
@@ -259,10 +260,11 @@ export default function InboxScreen() {
         ))}
       </View>
 
-      <FlatList
+      <PullRefreshBrand refreshing={refreshing} />
+      <FlatList contentInsetAdjustmentBehavior="automatic"
         data={displayed}
         keyExtractor={(n) => n.id}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.primary} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={pullTint(COLORS.primary)} colors={[COLORS.primary]} />}
         contentContainerStyle={displayed.length === 0 ? styles.emptyContainer : styles.list}
         ItemSeparatorComponent={() => <View style={styles.separator} />}
         ListEmptyComponent={
@@ -304,7 +306,7 @@ function makeStyles(COLORS: ReturnType<typeof import("@/lib/theme-context").useT
       paddingTop: SPACING.sm,
       paddingBottom: SPACING.sm,
     },
-    title: { fontSize: 26, fontWeight: "700", color: COLORS.text, fontFamily: "Anton_400Regular", textTransform: "uppercase", letterSpacing: 0.5 },
+    title: { fontSize: 26, color: COLORS.text, fontFamily: "Sora_700Bold" },
     markAllBtn: { flexDirection: "row", alignItems: "center", gap: 4 },
     markAllText: { fontSize: 13, color: COLORS.plum, fontWeight: "600" },
     filterRow: {

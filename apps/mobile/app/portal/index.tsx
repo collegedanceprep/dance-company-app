@@ -1,3 +1,5 @@
+import { PullRefreshBrand, pullTint } from "@/components/CdpLoader"
+import { CdpLoader } from "@/components/CdpLoader"
 import React, { useEffect, useState, useCallback, useMemo, useRef } from "react"
 import { API_BASE } from "@/lib/config"
 import {
@@ -8,13 +10,19 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context"
 import {
   CalendarDays, Clock, Phone, StickyNote,
-  Check, X, Pencil, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, List,
+  Check, X, Pencil, ChevronDown, ChevronUp, ChevronLeft, ChevronRight,
 } from "lucide-react-native"
+import { useTourTarget, useTourScroller, useTourTabs } from "@/lib/tour"
+import { PortalSummary, PortalHistory, PortalAgenda, length as sessionLength } from "@/components/PortalOverview"
 import { useLocalSearchParams } from "expo-router"
 import { authClient, useSession } from "@/lib/auth-client"
 import { formatTime } from "@/components/BookingDetailModal"
+import { getTimezoneAbbr } from "@/lib/time-utils"
 import { SPACING, RADIUS } from "@/constants/theme"
-import { useColors } from "@/lib/theme-context"
+import { useColors, useTheme } from "@/lib/theme-context"
+import SegmentedControl from "@expo/ui/community/segmented-control"
+
+const TABS = ["list", "calendar", "history"] as const
 
 const SCREEN_WIDTH = Dimensions.get("window").width
 const HOUR_HEIGHT = 56
@@ -65,7 +73,7 @@ function formatEventTime(iso: string | null): string {
   const { hour, minute } = parseTime(iso)
   const period = hour >= 12 ? "PM" : "AM"
   const h = hour === 0 ? 12 : hour > 12 ? hour - 12 : hour
-  return `${h}:${String(minute).padStart(2, "0")} ${period}`
+  return `${h}:${String(minute).padStart(2, "0")} ${period} ${getTimezoneAbbr()}`.trim()
 }
 
 // ─── Hourly Timeline ────────────────────────────────────────────────────────
@@ -104,8 +112,12 @@ function HourlyView({
       let hour = parseInt(hStr, 10); const minute = parseInt(mStr ?? "0", 10)
       if (b.time.toUpperCase().includes("PM") && hour !== 12) hour += 12
       if (b.time.toUpperCase().includes("AM") && hour === 12) hour = 0
-      const top = (hour - START_HOUR + minute / 60) * HOUR_HEIGHT
-      result.push({ key: `b-${b.id}`, top, height: HOUR_HEIGHT, title: `Session w/ ${b.dancerName || "Member"}`, subtitle: null, isCDP: true, booking: b, color: COLORS.plum })
+      // Place the block at the viewer's local time, matching its label
+      const local = b.utcDatetime ? parseTime(b.utcDatetime) : { hour, minute }
+      const top = (local.hour - START_HOUR + local.minute / 60) * HOUR_HEIGHT
+      // Drawn to the session's real length; sessionType ends in the minutes ("private-45")
+      const mins = parseInt(sessionLength(b.sessionType) ?? "60", 10)
+      result.push({ key: `b-${b.id}`, top, height: (mins / 60) * HOUR_HEIGHT, title: `Session w/ ${b.dancerName || "Member"}`, subtitle: null, isCDP: true, booking: b, color: COLORS.plum })
     }
     for (const e of calEvents) {
       if (!e.start || e.allDay) continue
@@ -124,7 +136,7 @@ function HourlyView({
   const currentTimeTop = isToday ? (now.getHours() - START_HOUR + now.getMinutes() / 60) * HOUR_HEIGHT : null
 
   return (
-    <ScrollView ref={scrollRef} showsVerticalScrollIndicator={false} style={{ flex: 1 }}>
+    <ScrollView contentInsetAdjustmentBehavior="automatic" ref={scrollRef} showsVerticalScrollIndicator={false} style={{ flex: 1 }}>
       <View style={{ paddingHorizontal: SPACING.md, paddingBottom: 80 }}>
         <View style={{ flexDirection: "row" }}>
           <View style={{ width: TIME_LABEL_WIDTH }}>
@@ -153,10 +165,13 @@ function HourlyView({
                   borderLeftWidth: 3, borderLeftColor: block.color,
                   padding: 4, overflow: "hidden",
                 }}>
-                  <Text style={{ fontSize: 12, fontWeight: "600", color: block.isCDP ? COLORS.primary : COLORS.text }} numberOfLines={1}>{block.title}</Text>
+                  <Text style={{ fontSize: 12, fontWeight: "600", color: block.isCDP ? COLORS.primary : COLORS.text }} numberOfLines={1}>
+                    {/* too short for a second line: keep the length beside the name */}
+                    {block.height <= 36 && block.booking ? [block.title, sessionLength(block.booking.sessionType)].filter(Boolean).join(" · ") : block.title}
+                  </Text>
                   {block.height > 36 && block.subtitle ? <Text style={{ fontSize: 10, color: COLORS.textMuted, marginTop: 1 }} numberOfLines={1}>{block.subtitle}</Text> : null}
                   {block.height > 36 ? <Text style={{ fontSize: 10, color: block.isCDP ? COLORS.primary : COLORS.textMuted, marginTop: 1 }}>
-                    {block.isCDP && block.booking ? formatTime(block.booking.time, block.booking.utcDatetime) : formatEventTime(calEvents.find(e => `e-${e.id}` === block.key)?.start ?? null)}
+                    {block.isCDP && block.booking ? [formatTime(block.booking.time, block.booking.utcDatetime), sessionLength(block.booking.sessionType)].filter(Boolean).join(" · ") : formatEventTime(calEvents.find(e => `e-${e.id}` === block.key)?.start ?? null)}
                   </Text> : null}
                 </View>
               )
@@ -190,6 +205,8 @@ function CalendarView({
   const COLORS = useColors()
   const today = useMemo(() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d }, [])
   const todayIso = toIso(today)
+  const tCalendar = useTourTarget("portal-calendar")
+  const { isDark } = useTheme()
   const [selectedDate, setSelectedDate] = useState(todayIso)
   const [viewMonth, setViewMonth] = useState(new Date(today.getFullYear(), today.getMonth(), 1))
   const [filter, setFilter] = useState<CalFilter>("month")
@@ -300,7 +317,7 @@ function CalendarView({
             : { bg: COLORS.grayLight, text: COLORS.textMuted }
           return (
             <TouchableOpacity key={b.id} onPress={() => onBookingPress(b)} activeOpacity={0.8}>
-              <View style={{ backgroundColor: COLORS.surface, borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.plum, borderLeftWidth: 4, borderLeftColor: COLORS.primary, padding: SPACING.md }}>
+              <View style={{ backgroundColor: COLORS.surface, borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.border, borderLeftWidth: 4, borderLeftColor: COLORS.primary, padding: SPACING.md }}>
                 <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
                   <Text style={{ fontSize: 14, fontWeight: "600", color: COLORS.text, flex: 1, marginRight: SPACING.sm }}>{b.dancerName || "Member"}</Text>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -310,7 +327,7 @@ function CalendarView({
                     <ChevronRight size={14} color={COLORS.accent} />
                   </View>
                 </View>
-                <Text style={{ fontSize: 11, color: COLORS.textMuted, marginTop: 2 }}>{formatTime(b.time, b.utcDatetime)}</Text>
+                <Text style={{ fontSize: 11, color: COLORS.textMuted, marginTop: 2 }}>{[formatTime(b.time, b.utcDatetime), sessionLength(b.sessionType)].filter(Boolean).join(" · ")}</Text>
               </View>
             </TouchableOpacity>
           )
@@ -331,12 +348,14 @@ function CalendarView({
   return (
     <View style={{ flex: 1 }}>
       {/* Filter tabs */}
-      <View style={{ flexDirection: "row", alignSelf: "center", marginBottom: SPACING.sm, borderRadius: RADIUS.sm, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.surface, overflow: "hidden" }}>
-        {(["day", "month"] as CalFilter[]).map((f) => (
-          <TouchableOpacity key={f} style={{ alignItems: "center", paddingVertical: 5, paddingHorizontal: SPACING.lg, backgroundColor: filter === f ? COLORS.primary : "transparent" }} onPress={() => setFilterMode(f)} activeOpacity={0.8}>
-            <Text style={{ fontSize: 11, fontWeight: "600", color: filter === f ? "#fff" : COLORS.textMuted, textTransform: "capitalize" }}>{f}</Text>
-          </TouchableOpacity>
-        ))}
+      <View ref={tCalendar} collapsable={false}>
+        <SegmentedControl
+          values={["Day", "Month"]}
+          selectedIndex={filter === "day" ? 0 : 1}
+          appearance={isDark ? "dark" : "light"}
+          onChange={(e) => setFilterMode(e.nativeEvent.selectedSegmentIndex === 0 ? "day" : "month")}
+          style={{ width: 180, alignSelf: "center", marginBottom: SPACING.sm }}
+        />
       </View>
 
       {/* Nav header */}
@@ -355,7 +374,9 @@ function CalendarView({
       {filter === "day" && <WeekStrip />}
 
       {filter === "month" && (
-        <ScrollView showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.primary} />}>
+        <>
+        <PullRefreshBrand refreshing={refreshing} />
+        <ScrollView contentInsetAdjustmentBehavior="automatic" showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={pullTint(COLORS.primary)} colors={[COLORS.primary]} />}>
           <View style={{ flexDirection: "row", paddingHorizontal: SPACING.md, marginBottom: 4 }}>
             {DAY_LABELS.map((d, i) => (
               <Text key={i} style={{ flex: 1, textAlign: "center", fontSize: 11, fontWeight: "700", color: COLORS.textMuted }}>{d}</Text>
@@ -379,7 +400,7 @@ function CalendarView({
                       activeOpacity={0.7}
                     >
                       <View style={{ width: 28, height: 28, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: isSelected ? COLORS.primary : isToday ? COLORS.primaryLight : "transparent" }}>
-                        <Text style={{ fontSize: 14, fontWeight: isToday || isSelected ? "700" : "400", color: isSelected ? "#fff" : !inMonth ? COLORS.border : isToday ? COLORS.primary : COLORS.text }}>
+                        <Text style={{ fontSize: 14, fontWeight: isToday || isSelected ? "700" : "400", color: isSelected ? "#fff" : !inMonth ? COLORS.textMuted + "66" : isToday ? COLORS.primary : COLORS.text }}>
                           {d.getDate()}
                         </Text>
                       </View>
@@ -396,6 +417,7 @@ function CalendarView({
           <SelectedDayEvents />
           <View style={{ height: 80 }} />
         </ScrollView>
+        </>
       )}
 
       {filter === "day" && (
@@ -453,7 +475,7 @@ function PickerModal({ visible, title, options, selected, onSelect, onClose }: {
           <Text style={{ fontSize: 17, fontWeight: "700", color: COLORS.text }}>{title}</Text>
           <TouchableOpacity onPress={onClose} hitSlop={8}><X size={22} color={COLORS.text} /></TouchableOpacity>
         </View>
-        <ScrollView contentContainerStyle={{ paddingBottom: 40 }}>
+        <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ paddingBottom: 40 }}>
           {options.map((opt) => (
             <TouchableOpacity
               key={opt.value}
@@ -471,8 +493,8 @@ function PickerModal({ visible, title, options, selected, onSelect, onClose }: {
   )
 }
 
-function BookingCard({ booking, dimmed, onUpdate }: {
-  booking: PrepMasterBooking; dimmed?: boolean; onUpdate: (id: string, patch: Partial<PrepMasterBooking>) => void
+function BookingCard({ booking, defaultExpanded, onUpdate }: {
+  booking: PrepMasterBooking; defaultExpanded?: boolean; onUpdate: (id: string, patch: Partial<PrepMasterBooking>) => void
 }) {
   const COLORS = useColors()
   const styles = makeStyles(COLORS)
@@ -491,7 +513,7 @@ function BookingCard({ booking, dimmed, onUpdate }: {
   const [declineReason, setDeclineReason] = useState("")
   const [cancelReason, setCancelReason] = useState("")
   const [saving, setSaving] = useState(false)
-  const [expanded, setExpanded] = useState(booking.status.toLowerCase() === "pending")
+  const [expanded, setExpanded] = useState(defaultExpanded || booking.status.toLowerCase() === "pending")
 
   // Sync local state when the server data changes (e.g. member submits a reschedule)
   const prevStatusRef = useRef(booking.status)
@@ -593,7 +615,7 @@ function BookingCard({ booking, dimmed, onUpdate }: {
   }
 
   return (
-    <View style={[styles.card, isPending && styles.cardPending, dimmed && { opacity: 0.7 }]}>
+    <View style={[styles.card, isPending && styles.cardPending]}>
       <TouchableOpacity style={styles.cardHeader} onPress={() => setExpanded((v) => !v)} activeOpacity={0.7}>
         <View style={{ flex: 1, gap: 4 }}>
           <View style={styles.cardDateRow}>
@@ -813,119 +835,18 @@ function BookingCard({ booking, dimmed, onUpdate }: {
   )
 }
 
-// ─── Previous Sessions (collapsible sub-sections) ────────────────────────────
-
-function CollapsibleSection({
-  title, count, defaultOpen, children,
-}: { title: string; count: number; defaultOpen: boolean; children: React.ReactNode }) {
-  const COLORS = useColors()
-  const [open, setOpen] = useState(defaultOpen)
-  return (
-    <View style={{ gap: 8 }}>
-      <TouchableOpacity
-        onPress={() => setOpen((v) => !v)}
-        style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 6, paddingHorizontal: 2 }}
-        activeOpacity={0.7}
-      >
-        <Text style={{ fontSize: 14, fontWeight: "600", color: COLORS.textMuted }}>
-          {title}{" "}
-          <Text style={{ fontSize: 12, fontWeight: "400" }}>({count})</Text>
-        </Text>
-        {open ? <ChevronUp size={16} color={COLORS.textMuted} /> : <ChevronDown size={16} color={COLORS.textMuted} />}
-      </TouchableOpacity>
-      {open && children}
-    </View>
-  )
-}
-
-function PreviousSessions({
-  completed, cancelled, declined, onUpdate,
-}: {
-  completed: PrepMasterBooking[]; cancelled: PrepMasterBooking[]; declined: PrepMasterBooking[]
-  onUpdate: (id: string, patch: Partial<PrepMasterBooking>) => void
-}) {
-  const COLORS = useColors()
-  const styles = makeStyles(COLORS)
-  const hasAny = completed.length + cancelled.length + declined.length > 0
-  if (!hasAny) return null
-  return (
-    <View style={[styles.section, { gap: SPACING.md }]}>
-      <Text style={[styles.sectionTitle, { color: COLORS.textMuted }]}>Previous sessions</Text>
-      <View style={{ gap: SPACING.md }}>
-        {completed.length > 0 && (
-          <CollapsibleSection title="Completed" count={completed.length} defaultOpen={false}>
-            <View style={{ gap: SPACING.sm, opacity: 0.75 }}>
-              {completed.map((b) => <BookingCard key={b.id} booking={b} dimmed onUpdate={onUpdate} />)}
-            </View>
-          </CollapsibleSection>
-        )}
-        {cancelled.length > 0 && (
-          <CollapsibleSection title="Cancelled" count={cancelled.length} defaultOpen={false}>
-            <View style={{ gap: SPACING.sm, opacity: 0.75 }}>
-              {cancelled.map((b) => <BookingCard key={b.id} booking={b} dimmed onUpdate={onUpdate} />)}
-            </View>
-          </CollapsibleSection>
-        )}
-        {declined.length > 0 && (
-          <CollapsibleSection title="Declined" count={declined.length} defaultOpen={false}>
-            <View style={{ gap: SPACING.sm, opacity: 0.75 }}>
-              {declined.map((b) => <BookingCard key={b.id} booking={b} dimmed onUpdate={onUpdate} />)}
-            </View>
-          </CollapsibleSection>
-        )}
-      </View>
-    </View>
-  )
-}
-
-// Groups bookings by calendar date (ascending) with each day's sessions
-// sorted earliest-to-latest by real UTC time.
-function groupByDay(bookings: PrepMasterBooking[]): [string, PrepMasterBooking[]][] {
-  const byDate = new Map<string, PrepMasterBooking[]>()
-  for (const b of bookings) {
-    const key = b.date || "Unknown date"
-    if (!byDate.has(key)) byDate.set(key, [])
-    byDate.get(key)!.push(b)
-  }
-  const timeMs = (b: PrepMasterBooking) => b.utcDatetime ? new Date(b.utcDatetime).getTime() : 0
-  return Array.from(byDate.entries())
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([date, items]) => [date, [...items].sort((a, b) => timeMs(a) - timeMs(b))])
-}
-
-function formatDayHeading(dateStr: string): string {
-  if (!dateStr || dateStr === "Unknown date") return "Unknown date"
-  const d = new Date(`${dateStr}T00:00:00`)
-  return d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })
-}
-
-function DayGroup({ date, count, children, defaultOpen = true }: { date: string; count: number; children: React.ReactNode; defaultOpen?: boolean }) {
-  const COLORS = useColors()
-  const [open, setOpen] = useState(defaultOpen)
-  return (
-    <View style={{ marginBottom: SPACING.sm }}>
-      <TouchableOpacity
-        style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: COLORS.border }}
-        onPress={() => setOpen((v) => !v)}
-        activeOpacity={0.7}
-      >
-        <Text style={{ fontSize: 14, fontWeight: "700", color: COLORS.text }}>
-          {formatDayHeading(date)} <Text style={{ fontWeight: "400", color: COLORS.textMuted }}>({count})</Text>
-        </Text>
-        {open ? <ChevronUp size={16} color={COLORS.textMuted} /> : <ChevronDown size={16} color={COLORS.textMuted} />}
-      </TouchableOpacity>
-      {open && <View style={{ gap: SPACING.sm, marginTop: 6 }}>{children}</View>}
-    </View>
-  )
-}
-
 // ─── Main Dashboard ──────────────────────────────────────────────────────────
 
 export default function PortalDashboard() {
   const { openBookingId } = useLocalSearchParams<{ openBookingId?: string }>()
   const { data: session } = useSession()
   const COLORS = useColors()
-  const [tab, setTab] = useState<"list" | "calendar">("list")
+  const [tab, setTab] = useState<"list" | "calendar" | "history">("list")
+  const { isDark } = useTheme()
+  const tTabs = useTourTarget("portal-tabs", "portal-dashboard")
+  const dashboardScroll = useRef<ScrollView>(null)
+  useTourScroller("portal-dashboard", dashboardScroll)
+  useTourTabs(useCallback((t: string) => setTab(t as typeof TABS[number]), []))
   const [data, setData] = useState<DashData | null>(null)
   const firstName = data?.prepMaster?.name?.split(" ")[0] ?? session?.user?.name?.split(" ")[0] ?? "there"
   const [loading, setLoading] = useState(true)
@@ -944,7 +865,8 @@ export default function PortalDashboard() {
     try {
       const [dashRes, calRes] = await Promise.all([
         authClient.$fetch(`${API_BASE}/api/portal/dashboard`),
-        authClient.$fetch(`${API_BASE}/api/portal/calendar-events`),
+        // From the start of today, so earlier events still show in today's schedule
+        authClient.$fetch(`${API_BASE}/api/portal/calendar-events?timeMin=${encodeURIComponent(new Date(new Date().setHours(0, 0, 0, 0)).toISOString())}`),
       ])
       if (dashRes.error || !dashRes.data) {
         // See apps/mobile/app/member/index.tsx for the full explanation —
@@ -1058,21 +980,24 @@ export default function PortalDashboard() {
   const styles = makeStyles(COLORS)
 
   if (loading) {
-    return <SafeAreaView style={styles.safe} edges={["top"]}><View style={styles.center}><ActivityIndicator size="large" color={COLORS.primary} /></View></SafeAreaView>
+    return <SafeAreaView style={styles.safe} edges={["top"]}><View style={styles.center}><CdpLoader /></View></SafeAreaView>
   }
 
-  const pendingCount = (data?.upcoming ?? []).filter((b) => b.status.toLowerCase() === "pending").length
   const upcomingBookings = data?.upcoming ?? []
+  const allBookings = [...upcomingBookings, ...(data?.completed ?? []), ...(data?.cancelled ?? [])]
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
       {/* Booking action sheet */}
-      {selectedBooking && (
-        <View style={{ position: "absolute", inset: 0, zIndex: 100, justifyContent: "flex-end" }}>
-          <TouchableOpacity style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }} activeOpacity={1} onPress={() => setSelectedBooking(null)} />
-          <View style={{ backgroundColor: COLORS.background, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingBottom: 32 }}>
-            <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: COLORS.border, alignSelf: "center", marginTop: 12, marginBottom: 16 }} />
-            <BookingCard booking={selectedBooking} onUpdate={(id, patch) => {
+      <Modal visible={!!selectedBooking} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setSelectedBooking(null)}>
+        <View style={{ flex: 1, backgroundColor: COLORS.background }}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", padding: SPACING.md, borderBottomWidth: 1, borderBottomColor: COLORS.border }}>
+            <Text style={{ fontSize: 17, fontWeight: "700", color: COLORS.text }}>Session</Text>
+            <TouchableOpacity onPress={() => setSelectedBooking(null)} hitSlop={8} accessibilityLabel="Close"><X size={22} color={COLORS.text} /></TouchableOpacity>
+          </View>
+          <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ padding: SPACING.md }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+            {selectedBooking && (
+              <BookingCard key={selectedBooking.id} booking={selectedBooking} defaultExpanded onUpdate={(id, patch) => {
               handleUpdate(id, patch)
               // Close the sheet and re-fetch on any terminal action so the list reflects the new state
               if (patch.status === "Confirmed" || patch.status === "Declined" || patch.status === "Cancelled") {
@@ -1080,9 +1005,10 @@ export default function PortalDashboard() {
                 load()
               }
             }} />
-          </View>
+            )}
+          </ScrollView>
         </View>
-      )}
+      </Modal>
 
       {/* Header */}
       <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", paddingHorizontal: SPACING.md, paddingTop: SPACING.md, paddingBottom: SPACING.sm }}>
@@ -1090,17 +1016,17 @@ export default function PortalDashboard() {
           <Text style={styles.pageTitle}>Welcome, {firstName}!</Text>
           <Text style={styles.pageSub}>Manage your upcoming sessions.</Text>
         </View>
-        {pendingCount > 0 && <View style={styles.pendingBadge}><Text style={styles.pendingBadgeText}>{pendingCount} pending</Text></View>}
       </View>
 
-      {/* List / Calendar tabs */}
-      <View style={{ flexDirection: "row", marginHorizontal: SPACING.md, marginBottom: SPACING.sm, borderRadius: RADIUS.sm, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.surface, overflow: "hidden" }}>
-        {([["list", "List", List], ["calendar", "Calendar", CalendarDays]] as const).map(([value, label, Icon]) => (
-          <TouchableOpacity key={value} style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 9, backgroundColor: tab === value ? COLORS.primary : "transparent" }} onPress={() => { setTab(value); if (value === "calendar") load() }} activeOpacity={0.8}>
-            <Icon size={15} color={tab === value ? "#fff" : COLORS.textMuted} />
-            <Text style={{ fontSize: 13, fontWeight: "600", color: tab === value ? "#fff" : COLORS.textMuted }}>{label}</Text>
-          </TouchableOpacity>
-        ))}
+      {/* Overview / Calendar / History — native control, Liquid Glass on iOS 26 */}
+      <View ref={tTabs} collapsable={false}>
+        <SegmentedControl
+          values={["Overview", "Calendar", "History"]}
+          selectedIndex={TABS.indexOf(tab)}
+          appearance={isDark ? "dark" : "light"}
+          onChange={(e) => { const next = TABS[e.nativeEvent.selectedSegmentIndex]; setTab(next); if (next === "calendar") load() }}
+          style={{ marginHorizontal: SPACING.md, marginBottom: SPACING.sm }}
+        />
       </View>
 
       {error ? (
@@ -1118,28 +1044,25 @@ export default function PortalDashboard() {
             </View>
           )
       ) : (
-        <ScrollView
+        <>
+        <PullRefreshBrand refreshing={refreshing} />
+        <ScrollView contentInsetAdjustmentBehavior="automatic"
+          ref={dashboardScroll}
           contentContainerStyle={styles.scroll}
           showsVerticalScrollIndicator={false}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.primary} />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={pullTint(COLORS.primary)} colors={[COLORS.primary]} />}
         >
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Upcoming sessions</Text>
-            {(data?.upcoming ?? []).length === 0 ? (
-              <View style={styles.emptyCard}><Text style={styles.emptyText}>No upcoming sessions booked yet.</Text></View>
-            ) : groupByDay(data?.upcoming ?? []).map(([date, items]) => (
-              <DayGroup key={date} date={date} count={items.length}>
-                {items.map((b) => <BookingCard key={b.id} booking={b} onUpdate={handleUpdate} />)}
-              </DayGroup>
-            ))}
-          </View>
-          <PreviousSessions
-            completed={data?.completed ?? []}
-            cancelled={(data?.cancelled ?? []).filter((b) => b.status.toLowerCase().startsWith("cancelled"))}
-            declined={(data?.cancelled ?? []).filter((b) => b.status.toLowerCase() === "declined")}
-            onUpdate={handleUpdate}
+          {tab === "history" ? <PortalHistory bookings={allBookings} onOpen={setSelectedBooking} /> : <>
+          <PortalSummary
+            bookings={allBookings}
+            events={calEvents}
+            onOpen={setSelectedBooking}
+            renderCard={(b) => <BookingCard booking={b} onUpdate={handleUpdate} />}
           />
+          <PortalAgenda bookings={allBookings} onOpen={setSelectedBooking} />
+          </>}
         </ScrollView>
+        </>
       )}
     </SafeAreaView>
   )
@@ -1150,10 +1073,8 @@ function makeStyles(COLORS: ReturnType<typeof useColors>) {
     safe: { flex: 1, backgroundColor: COLORS.background },
     center: { flex: 1, justifyContent: "center", alignItems: "center" },
     scroll: { padding: SPACING.md, gap: SPACING.lg, paddingBottom: SPACING.xl },
-    pageTitle: { fontSize: 26, fontWeight: "700", color: COLORS.text, fontFamily: "Anton_400Regular", letterSpacing: 0.3 },
+    pageTitle: { fontSize: 24, color: COLORS.text, fontFamily: "Sora_700Bold" },
     pageSub: { fontSize: 13, color: COLORS.textMuted, marginTop: 2 },
-    pendingBadge: { backgroundColor: COLORS.red, paddingHorizontal: 10, paddingVertical: 4, borderRadius: RADIUS.full },
-    pendingBadgeText: { fontSize: 12, fontWeight: "700", color: "#fff" },
     errorBox: { backgroundColor: COLORS.redLight, borderRadius: RADIUS.sm, padding: SPACING.sm },
     errorText: { fontSize: 13, color: COLORS.red },
     section: { gap: SPACING.sm },

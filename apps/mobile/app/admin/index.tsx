@@ -1,5 +1,7 @@
+import { PullRefreshBrand, pullTint } from "@/components/CdpLoader"
+import { CdpLoader } from "@/components/CdpLoader"
 import React from "react"
-import { ScrollView, View, Text, StyleSheet, TouchableOpacity, Modal, FlatList, RefreshControl, ActivityIndicator, Image, useWindowDimensions } from "react-native"
+import { ScrollView, View, Text, StyleSheet, TouchableOpacity, Modal, FlatList, RefreshControl, Image, useWindowDimensions } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 import { useState, useCallback } from "react"
 import { useRouter } from "expo-router"
@@ -259,7 +261,7 @@ export default function AdminOverviewScreen() {
   if (loading) {
     return (
       <SafeAreaView style={styles.safe} edges={["top"]}>
-        <View style={styles.center}><ActivityIndicator size="large" color={COLORS.primary} /></View>
+        <View style={styles.center}><CdpLoader /></View>
       </SafeAreaView>
     )
   }
@@ -313,7 +315,8 @@ export default function AdminOverviewScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.primary} />}>
+      <PullRefreshBrand refreshing={refreshing} />
+      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={pullTint(COLORS.primary)} colors={[COLORS.primary]} />}>
         <View style={styles.header}>
           <View>
             <View style={styles.monthNav}>
@@ -488,7 +491,7 @@ export default function AdminOverviewScreen() {
           {completed.length === 0 ? (
             <Text style={[styles.empty, { padding: SPACING.md }]}>No billable sessions this month.</Text>
           ) : (
-            <FlatList
+            <FlatList contentInsetAdjustmentBehavior="automatic"
               data={[...completed].sort((a, b) => (b.date > a.date ? 1 : -1))}
               keyExtractor={(b) => b.id}
               contentContainerStyle={{ padding: SPACING.md, gap: SPACING.sm }}
@@ -532,7 +535,7 @@ export default function AdminOverviewScreen() {
           {completed.length === 0 ? (
             <Text style={[styles.empty, { padding: SPACING.md }]}>No billable sessions this month.</Text>
           ) : (
-            <FlatList
+            <FlatList contentInsetAdjustmentBehavior="automatic"
               data={[...completed].sort((a, b) => (b.date > a.date ? 1 : -1))}
               keyExtractor={(b) => b.id}
               contentContainerStyle={{ padding: SPACING.md, gap: SPACING.sm }}
@@ -577,7 +580,7 @@ export default function AdminOverviewScreen() {
           {thisMonth.length === 0 ? (
             <Text style={[styles.empty, { padding: SPACING.md }]}>No bookings this month yet.</Text>
           ) : (
-            <ScrollView><GroupedBookings bookings={thisMonth} statusFilter={bookingsStatusFilter} onClearFilter={() => setBookingsStatusFilter(null)} /></ScrollView>
+            <ScrollView contentInsetAdjustmentBehavior="automatic"><GroupedBookings bookings={thisMonth} statusFilter={bookingsStatusFilter} onClearFilter={() => setBookingsStatusFilter(null)} /></ScrollView>
           )}
         </SafeAreaView>
       </Modal>
@@ -587,7 +590,7 @@ export default function AdminOverviewScreen() {
             <Text style={styles.modalTitle}>Compare to</Text>
             <TouchableOpacity onPress={() => setComparePickerOpen(false)} hitSlop={8}><X size={22} color={COLORS.text} /></TouchableOpacity>
           </View>
-          <FlatList
+          <FlatList contentInsetAdjustmentBehavior="automatic"
             data={availableCompareMonths}
             keyExtractor={(k) => k}
             contentContainerStyle={{ padding: SPACING.md, gap: SPACING.xs }}
@@ -614,7 +617,7 @@ function makeStyles(COLORS: ReturnType<typeof useColors>) {
     header: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" },
     monthNav: { flexDirection: "row", alignItems: "center", gap: 4 },
     monthNavBtn: { padding: 4 },
-    month: { fontSize: 22, fontWeight: "700", color: COLORS.text, fontFamily: "Anton_400Regular", textTransform: "uppercase", letterSpacing: 0.5 },
+    month: { fontSize: 22, color: COLORS.text, fontFamily: "Sora_700Bold" },
     subtitle: { fontSize: 13, color: COLORS.textMuted, marginTop: 2 },
     errorBox: { backgroundColor: COLORS.redLight, borderRadius: RADIUS.sm, padding: SPACING.sm },
     errorText: { fontSize: 13, color: COLORS.red },
@@ -647,7 +650,7 @@ function makeStyles(COLORS: ReturnType<typeof useColors>) {
     empty: { fontSize: 13, color: COLORS.textMuted },
     statRow: { flexDirection: "row", gap: SPACING.sm },
     rosterTile: { flex: 1, backgroundColor: COLORS.background, borderRadius: RADIUS.sm, borderWidth: 1, borderColor: COLORS.border, borderTopWidth: 3, paddingVertical: SPACING.sm, paddingHorizontal: SPACING.sm, gap: 2 },
-    statNum: { fontFamily: "Anton_400Regular", fontSize: 28, lineHeight: 34, color: COLORS.text },
+    statNum: { fontFamily: "Sora_700Bold", fontSize: 28, lineHeight: 34, color: COLORS.text },
     statLabel: { fontSize: 11, fontWeight: "600", color: COLORS.textSecondary },
     statusBar: { flexDirection: "row", height: 10, borderRadius: 5, overflow: "hidden", backgroundColor: COLORS.border, gap: 2 },
     statusLegend: { flexDirection: "row", justifyContent: "space-between" },
@@ -656,7 +659,7 @@ function makeStyles(COLORS: ReturnType<typeof useColors>) {
     statusLegendText: { fontSize: 12, color: COLORS.textSecondary },
     statusLegendNum: { fontSize: 12, fontWeight: "700", color: COLORS.text },
     compareTile: { flex: 1, backgroundColor: COLORS.background, borderRadius: RADIUS.sm, borderWidth: 1, borderColor: COLORS.border, padding: SPACING.sm, gap: 2, alignItems: "flex-start" },
-    compareNum: { fontFamily: "Anton_400Regular", fontSize: 22, lineHeight: 28, color: COLORS.text },
+    compareNum: { fontFamily: "Sora_700Bold", fontSize: 22, lineHeight: 28, color: COLORS.text },
     divider: { height: 1, backgroundColor: COLORS.border, marginVertical: 4 },
     sectionLabel: { fontSize: 10, fontWeight: "700", color: COLORS.textMuted, letterSpacing: 0.8, textTransform: "uppercase" },
     rosterRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },

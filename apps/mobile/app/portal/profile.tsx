@@ -1,32 +1,36 @@
 import {
-  View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, ActivityIndicator, TextInput, Modal, FlatList, Keyboard,
+  View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, ActivityIndicator, TextInput, Modal, FlatList, Keyboard, Image,
 } from "react-native"
 import { API_BASE } from "@/lib/config"
 import { SafeAreaView } from "react-native-safe-area-context"
 import { useRouter, useFocusEffect } from "expo-router"
-import { Users, LogOut, ShieldCheck, Sun, Moon, Smartphone, CalendarCheck, CalendarX, Link, LayoutDashboard, X } from "lucide-react-native"
+import { ViewSwitcher } from "@/components/ViewSwitcher"
+import { Users, LogOut, ShieldCheck, Sun, Moon, Smartphone, CalendarCheck, CalendarX, Link, LayoutDashboard, X, Mail, Phone, MapPin, GraduationCap, ChevronRight, Search } from "lucide-react-native"
 import Svg, { Path } from "react-native-svg"
 import * as WebBrowser from "expo-web-browser"
 import { authClient, signOut, useSession } from "@/lib/auth-client"
 import { SPACING, RADIUS, initials } from "@/constants/theme"
 import { useTheme } from "@/lib/theme-context"
 import type { ThemePreference } from "@/lib/theme-context"
-import { useState, useCallback, useEffect } from "react"
+import { useState, useCallback, useEffect, useRef } from "react"
 import * as SecureStore from "expo-secure-store"
 import { getUniversityColor } from "@/lib/university-colors"
+import { getUniversityLogo } from "@/lib/university-logos"
+import { UNIVERSITIES, UNIVERSITY_ALIASES } from "@/lib/universities"
+import { PrepMasterPhoto } from "@/components/PrepMasterPhoto"
+import { WhatsNewRow } from "@/components/WhatsNewTour"
+import { useTourTarget, useTourScroller } from "@/lib/tour"
 
 
-const UNIVERSITIES = [
-  "Alabama","Arizona","ASU","Boise","Cincinnati","Coastal Carolina","CSU","CU Boulder",
-  "ECU","Florida","FSU","GCU","Indiana","Iowa State","Kansas State","Kansas University",
-  "Kentucky","Louisville","LSU Tiger Girls","Mississippi State","NC State","Ole Miss",
-  "Ohio State Club Team","Oklahoma","Oregon","Penn State","Pitt","Purdue","Samford",
-  "Sam Houston State","SDSU","South Carolina","TCU","Tennessee","Texas State","U Miami",
-  "UCLA","UCSB","UK","UNLV","Utah","Vanderbilt","Virginia Tech","Washington",
-  "Western Michigan","Wisconsin","WVU","Wichita State",
-]
+
 
 export default function PortalProfileScreen() {
+  const tContact = useTourTarget("portal-contact", "portal-profile")
+  const tPhoto = useTourTarget("portal-photo", "portal-profile")
+  const tReports = useTourTarget("portal-reports", "portal-profile")
+  const tUni = useTourTarget("portal-university", "portal-profile")
+  const mainScroll = useRef<ScrollView>(null)
+  useTourScroller("portal-profile", mainScroll)
   const { data: session } = useSession()
   const router = useRouter()
   const { colors: COLORS, theme, setTheme } = useTheme()
@@ -40,10 +44,13 @@ export default function PortalProfileScreen() {
   const [phone, setPhone] = useState("")
   const [address, setAddress] = useState("")
   const [university, setUniversity] = useState("")
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null)
+  const [reportsTo, setReportsTo] = useState<string | null>(null) // null until loaded
   const [pendingUniversity, setPendingUniversity] = useState("")
   const [dirty, setDirty] = useState({ phone: false, address: false, university: false })
   const [saving, setSaving] = useState(false)
   const [uniPickerOpen, setUniPickerOpen] = useState(false)
+  const [uniQuery, setUniQuery] = useState("")
   const [nudgeDismissed, setNudgeDismissed] = useState(true) // default true to avoid flash
 
   useEffect(() => {
@@ -75,6 +82,8 @@ export default function PortalProfileScreen() {
       setUniversity(pm?.university ?? "")
       setPendingUniversity(pm?.university ?? "")
       setWorkerRole(pm?.workerRole ?? "PrepMaster")
+      if (pm) setReportsTo(pm.reportsTo ?? "")
+      setPhotoUrl(pm?.photoUrl ?? null)
       setDirty({ phone: false, address: false, university: false })
     }).catch(() => {})
   }, [])
@@ -159,7 +168,7 @@ export default function PortalProfileScreen() {
   }
 
   function handleSelectUniversity(v: string) {
-    setUniPickerOpen(false)
+    setUniPickerOpen(false); setUniQuery("")
     if (v === university) return
     Alert.alert(
       "Switch University",
@@ -183,34 +192,16 @@ export default function PortalProfileScreen() {
   async function handleSignOut() {
     Alert.alert("Sign out", "Are you sure you want to sign out?", [
       { text: "Cancel", style: "cancel" },
-      { text: "Sign out", style: "destructive", onPress: async () => { await signOut(); router.replace("/(auth)/sign-in") } },
+      { text: "Sign out", style: "destructive", onPress: async () => { await signOut(); router.replace("/(auth)/landing") } },
     ])
   }
 
-  function handleDeleteAccount() {
-    Alert.alert(
-      "Delete Account",
-      "This will permanently delete your account and all associated data. This cannot be undone.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Delete Account",
-          style: "destructive",
-          onPress: async () => {
-            try {
-              await authClient.$fetch(`${API_BASE}/api/member/delete-account`, { method: "DELETE" })
-              await signOut()
-              router.replace("/(auth)/sign-in")
-            } catch {
-              Alert.alert("Error", "Failed to delete account. Please try again.")
-            }
-          },
-        },
-      ],
-    )
-  }
-
   const styles = makeStyles(COLORS)
+
+  const q = uniQuery.trim().toLowerCase()
+  const filteredUniversities = q
+    ? UNIVERSITIES.filter((u) => `${u} ${UNIVERSITY_ALIASES[u] ?? ""}`.toLowerCase().includes(q))
+    : UNIVERSITIES
 
   const THEME_OPTIONS: { value: ThemePreference; label: string; Icon: any }[] = [
     { value: "light", label: "Light", Icon: Sun },
@@ -220,21 +211,21 @@ export default function PortalProfileScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+      <ScrollView contentInsetAdjustmentBehavior="automatic" ref={mainScroll} contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
         <View style={styles.titleRow}>
           <View />
-          <TouchableOpacity onPress={handleDeleteAccount} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-            <Text style={styles.deleteTiny}>Delete Account</Text>
+          <TouchableOpacity style={styles.signOutTop} onPress={handleSignOut} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} activeOpacity={0.8}>
+            <LogOut size={16} color={COLORS.textSecondary} />
+            <Text style={styles.signOutText}>Sign out</Text>
           </TouchableOpacity>
         </View>
         <View style={styles.avatarWrap}>
-          <View style={styles.avatar}><Text style={styles.avatarText}>{initials(name)}</Text></View>
-          <Text style={styles.avatarName}>{name}</Text>
-          <Text style={styles.avatarEmail}>{email}</Text>
-          <View style={styles.roleBadge}>
-            <ShieldCheck size={12} color={COLORS.accent} />
-            <Text style={styles.roleBadgeText}>{workerRole}</Text>
+          <View ref={tPhoto} collapsable={false}>
+            {/* reportsTo is only set once a PrepMaster record has loaded */}
+            <PrepMasterPhoto name={name} photoUrl={photoUrl} canEdit={reportsTo !== null} onChange={setPhotoUrl} />
           </View>
+          <Text style={styles.avatarName}>{name}</Text>
+          <ViewSwitcher current="portal" actualRole={actualRole} currentLabel={workerRole || undefined} />
         </View>
 
         {!isGoogleLinked && !nudgeDismissed && (
@@ -262,18 +253,31 @@ export default function PortalProfileScreen() {
           </View>
         )}
 
-        <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>My Info</Text></View>
-        <View style={styles.card}>
-          <View style={styles.fieldRow}>
-            <Text style={styles.fieldLabel}>Phone</Text>
-            <TextInput
-              style={styles.fieldInput}
-              value={phone}
-              onChangeText={(v) => { setPhone(formatPhone(v)); setDirty(d => ({ ...d, phone: true })) }}
-              placeholder="Add phone number"
-              placeholderTextColor={COLORS.textMuted}
-              keyboardType="phone-pad"
-            />
+        <View style={styles.sectionDivider} />
+        {/* Contact */}
+        <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Contact</Text></View>
+        <View style={styles.card} ref={tContact} collapsable={false}>
+          <View style={styles.infoRow}>
+            <View style={styles.infoIcon}><Mail size={16} color={COLORS.accent} /></View>
+            <View style={styles.infoBody}>
+              <Text style={styles.infoLabel}>Email</Text>
+              <Text style={styles.fieldInput} selectable>{email}</Text>
+            </View>
+          </View>
+          <View style={styles.divider} />
+          <View style={styles.infoRow}>
+            <View style={styles.infoIcon}><Phone size={16} color={COLORS.accent} /></View>
+            <View style={styles.infoBody}>
+              <Text style={styles.infoLabel}>Phone</Text>
+              <TextInput
+                style={styles.fieldInput}
+                value={phone}
+                onChangeText={(v) => { setPhone(formatPhone(v)); setDirty(d => ({ ...d, phone: true })) }}
+                placeholder="Add phone number"
+                placeholderTextColor={COLORS.textMuted}
+                keyboardType="phone-pad"
+              />
+            </View>
             {dirty.phone && (
               <TouchableOpacity style={styles.fieldSaveBtn} onPress={handleSavePhone} disabled={saving} activeOpacity={0.8}>
                 {saving ? <ActivityIndicator size="small" color="#fff" /> : <Text style={styles.fieldSaveText}>Save</Text>}
@@ -281,29 +285,18 @@ export default function PortalProfileScreen() {
             )}
           </View>
           <View style={styles.divider} />
-          <TouchableOpacity style={styles.fieldRow} onPress={() => setUniPickerOpen(true)} activeOpacity={0.7}>
-            <Text style={styles.fieldLabel}>University</Text>
-            {university ? (() => {
-              const uc = getUniversityColor(university)
-              return (
-                <View style={[styles.uniChip, { backgroundColor: uc.bg }]}>
-                  <Text style={[styles.uniChipText, { color: uc.text }]}>{university}</Text>
-                </View>
-              )
-            })() : (
-              <Text style={[styles.fieldInput, { color: COLORS.textMuted }]}>Select university</Text>
-            )}
-          </TouchableOpacity>
-          <View style={styles.divider} />
-          <View style={styles.fieldRow}>
-            <Text style={styles.fieldLabel}>Address</Text>
-            <TextInput
-              style={styles.fieldInput}
-              value={address}
-              onChangeText={(v) => { setAddress(v); setDirty(d => ({ ...d, address: true })) }}
-              placeholder="Add address"
-              placeholderTextColor={COLORS.textMuted}
-            />
+          <View style={styles.infoRow}>
+            <View style={styles.infoIcon}><MapPin size={16} color={COLORS.accent} /></View>
+            <View style={styles.infoBody}>
+              <Text style={styles.infoLabel}>Address</Text>
+              <TextInput
+                style={styles.fieldInput}
+                value={address}
+                onChangeText={(v) => { setAddress(v); setDirty(d => ({ ...d, address: true })) }}
+                placeholder="Add address"
+                placeholderTextColor={COLORS.textMuted}
+              />
+            </View>
             {dirty.address && (
               <TouchableOpacity style={styles.fieldSaveBtn} onPress={handleSaveAddress} disabled={saving} activeOpacity={0.8}>
                 {saving ? <ActivityIndicator size="small" color="#fff" /> : <Text style={styles.fieldSaveText}>Save</Text>}
@@ -312,29 +305,57 @@ export default function PortalProfileScreen() {
           </View>
         </View>
 
-        <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Switch view</Text></View>
-        <View style={styles.card}>
-          {actualRole === "admin" && (
-            <>
-              <TouchableOpacity style={styles.switchRow} onPress={() => router.replace("/admin" as any)} activeOpacity={0.7}>
-                <LayoutDashboard size={18} color={COLORS.accent} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.switchLabel}>Admin view</Text>
-                  <Text style={styles.switchSub}>Manage members and bookings</Text>
+        <View style={styles.sectionDivider} />
+        {/* Reports to */}
+        {reportsTo !== null && (
+          <View ref={tReports} collapsable={false} style={{ gap: SPACING.md }}>
+            <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Reports to</Text></View>
+            <View style={styles.card}>
+              <View style={styles.infoRow}>
+                <View style={styles.reportsAvatar}><Text style={styles.reportsInitials}>{reportsTo ? initials(reportsTo) : "?"}</Text></View>
+                <View style={styles.infoBody}>
+                  {reportsTo && workerRole === "PrepMaster" ? <Text style={styles.infoLabel}>Regional Director</Text> : null}
+                  <Text style={styles.reportsName}>{reportsTo || "Not assigned yet"}</Text>
                 </View>
-              </TouchableOpacity>
-              <View style={{ height: 1, backgroundColor: COLORS.border, marginHorizontal: SPACING.md }} />
-            </>
-          )}
-          <TouchableOpacity style={styles.switchRow} onPress={() => router.replace("/member" as any)} activeOpacity={0.7}>
-            <Users size={18} color={COLORS.accent} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.switchLabel}>Member view</Text>
-              <Text style={styles.switchSub}>View your own bookings and credits</Text>
+              </View>
             </View>
-          </TouchableOpacity>
+          </View>
+        )}
+
+        <View style={styles.sectionDivider} />
+        {/* University */}
+        <View ref={tUni} collapsable={false} style={{ gap: SPACING.md }}>
+        <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>University</Text></View>
+        {(() => {
+          if (!university) {
+            return (
+              <TouchableOpacity style={[styles.uniTile, styles.uniTileEmpty]} onPress={() => setUniPickerOpen(true)} activeOpacity={0.7}>
+                <View style={styles.infoIcon}><GraduationCap size={18} color={COLORS.plum} /></View>
+                <Text style={styles.uniEmptyText}>Select your university</Text>
+                <ChevronRight size={18} color={COLORS.textMuted} />
+              </TouchableOpacity>
+            )
+          }
+          const uc = getUniversityColor(university)
+          return (
+            <TouchableOpacity style={[styles.uniTile, { backgroundColor: uc.bg }]} onPress={() => setUniPickerOpen(true)} activeOpacity={0.85} accessibilityLabel={`University ${university}. Tap to change`}>
+              <View style={styles.uniBadgeLogo}>
+                {getUniversityLogo(university)
+                  ? <Image source={getUniversityLogo(university)} style={styles.uniBadgeImg} resizeMode="contain" />
+                  : <GraduationCap size={22} color={uc.bg} />}
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.uniLabel, { color: uc.text }]}>My university</Text>
+                <Text style={[styles.uniName, { color: uc.text }]} numberOfLines={2}>{university}</Text>
+              </View>
+              <Text style={[styles.uniChange, { color: uc.text }]}>Change</Text>
+            </TouchableOpacity>
+          )
+        })()}
+        <Text style={styles.schoolDisclaimer}>College Dance Prep is not affiliated with or endorsed by any of these schools. Logos are trademarks of their respective institutions and are shown for identification only.</Text>
         </View>
 
+        <View style={styles.sectionDivider} />
         <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Connected Accounts</Text></View>
         <View style={styles.connectedRow}>
           <View style={styles.connectedItem}>
@@ -363,6 +384,7 @@ export default function PortalProfileScreen() {
           </View>
         </View>
 
+        <View style={styles.sectionDivider} />
         <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Appearance</Text></View>
         <View style={styles.themeRow}>
           {THEME_OPTIONS.map(({ value, label, Icon }) => {
@@ -376,41 +398,73 @@ export default function PortalProfileScreen() {
           })}
         </View>
 
-        <TouchableOpacity style={styles.signOutBtn} onPress={handleSignOut} activeOpacity={0.8}>
-          <LogOut size={16} color={COLORS.textSecondary} />
-          <Text style={styles.signOutText}>Sign out</Text>
-        </TouchableOpacity>
+        <WhatsNewRow role="portal" />
+
       </ScrollView>
 
-      <Modal visible={uniPickerOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setUniPickerOpen(false)}>
+      <Modal visible={uniPickerOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => { setUniPickerOpen(false); setUniQuery("") }}>
         <SafeAreaView style={styles.modalSafe} edges={["top", "bottom"]}>
           <View style={styles.modalHeader}>
             <Text style={styles.modalTitle}>Select University</Text>
-            <TouchableOpacity onPress={() => setUniPickerOpen(false)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <TouchableOpacity onPress={() => { setUniPickerOpen(false); setUniQuery("") }} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
               <Text style={styles.modalCancel}>Cancel</Text>
             </TouchableOpacity>
           </View>
-          <FlatList
-            data={UNIVERSITIES}
+          <View style={styles.uniSearchWrap}>
+            <Search size={16} color={COLORS.textMuted} />
+            <TextInput
+              style={styles.uniSearchInput}
+              value={uniQuery}
+              onChangeText={setUniQuery}
+              placeholder="Search schools"
+              placeholderTextColor={COLORS.textMuted}
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="search"
+              clearButtonMode="while-editing"
+              accessibilityLabel="Search schools"
+            />
+          </View>
+          <FlatList contentInsetAdjustmentBehavior="automatic"
+            key="uni-grid-2col"
+            data={filteredUniversities}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            ListEmptyComponent={<Text style={styles.uniEmpty}>No schools match "{uniQuery.trim()}"</Text>}
             keyExtractor={(item) => item}
-            contentContainerStyle={styles.modalList}
+            numColumns={2}
+            columnWrapperStyle={styles.uniGridRow}
+            contentContainerStyle={styles.uniGrid}
+            showsVerticalScrollIndicator={false}
             renderItem={({ item }) => {
               const uc = getUniversityColor(item)
+              const logo = getUniversityLogo(item)
               const selected = item === university
               return (
                 <TouchableOpacity
-                  style={[styles.uniOption, selected && styles.uniOptionSelected]}
+                  style={[styles.uniGridTile, selected && styles.uniGridTileSelected]}
                   onPress={() => handleSelectUniversity(item)}
-                  activeOpacity={0.75}
+                  activeOpacity={0.8}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  accessibilityLabel={item}
                 >
-                  <View style={[styles.uniChip, { backgroundColor: uc.bg }]}>
-                    <Text style={[styles.uniChipText, { color: uc.text }]}>{item}</Text>
+                  <View style={[styles.uniLogoWrap, { borderColor: uc.bg }]}>
+                    {logo
+                      ? <Image source={logo} style={styles.uniLogo} resizeMode="contain" />
+                      : <GraduationCap size={30} color={uc.bg} />}
                   </View>
-                  {selected && <Text style={styles.uniCheckmark}>✓</Text>}
+                  <Text style={styles.uniGridName} numberOfLines={2}>{item}</Text>
+                  {selected && <View style={styles.uniGridCheck}><Text style={styles.uniGridCheckText}>✓</Text></View>}
                 </TouchableOpacity>
               )
             }}
           />
+          <View style={styles.uniDisclaimerBar}>
+            <Text style={styles.uniDisclaimer}>
+              College Dance Prep is not affiliated with or endorsed by any of these schools. Logos are trademarks of their respective institutions and are shown for identification only.
+            </Text>
+          </View>
         </SafeAreaView>
       </Modal>
     </SafeAreaView>
@@ -428,8 +482,8 @@ function makeStyles(COLORS: ReturnType<typeof useTheme>["colors"]) {
     avatarEmail: { fontSize: 13, color: COLORS.textMuted },
     roleBadge: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: COLORS.primaryLight, paddingHorizontal: 10, paddingVertical: 4, borderRadius: RADIUS.full },
     roleBadgeText: { fontSize: 12, fontWeight: "700", color: COLORS.plum },
-    sectionHeader: { marginTop: SPACING.sm },
-    sectionTitle: { fontSize: 13, fontWeight: "700", color: COLORS.textMuted, textTransform: "uppercase", letterSpacing: 0.6 },
+    sectionHeader: {},
+    sectionTitle: { fontSize: 13, fontWeight: "800", color: COLORS.text, textTransform: "uppercase", letterSpacing: 0.6 },
     card: { backgroundColor: COLORS.surface, borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.border, overflow: "hidden" },
     switchRow: { flexDirection: "row", alignItems: "center", gap: SPACING.sm, padding: SPACING.md },
     switchLabel: { fontSize: 15, fontWeight: "600", color: COLORS.text },
@@ -449,7 +503,23 @@ function makeStyles(COLORS: ReturnType<typeof useTheme>["colors"]) {
     signOutBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: SPACING.sm, borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.sm, padding: SPACING.md, marginTop: SPACING.sm },
     signOutText: { fontSize: 15, fontWeight: "600", color: COLORS.textSecondary },
     titleRow: { flexDirection: "row", justifyContent: "flex-end" },
-    deleteTiny: { fontSize: 12, color: COLORS.red, fontWeight: "500" },
+    schoolDisclaimer: { fontSize: 11, lineHeight: 15, color: COLORS.textMuted },
+    reportsAvatar: { width: 34, height: 34, borderRadius: 17, backgroundColor: COLORS.pinkLight, alignItems: "center", justifyContent: "center" },
+    reportsInitials: { fontSize: 13, fontWeight: "700", color: COLORS.primary },
+    reportsName: { fontSize: 15, color: COLORS.text },
+    sectionDivider: { height: 1, backgroundColor: COLORS.border },
+    signOutTop: { flexDirection: "row", alignItems: "center", gap: 6, borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.sm, paddingVertical: 6, paddingHorizontal: 12 },
+    infoRow: { flexDirection: "row", alignItems: "center", gap: SPACING.md, padding: SPACING.md },
+    infoIcon: { width: 34, height: 34, borderRadius: 17, backgroundColor: COLORS.accentLight, alignItems: "center", justifyContent: "center" },
+    infoBody: { flex: 1 },
+    infoLabel: { fontSize: 12, fontWeight: "600", color: COLORS.textMuted, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 2 },
+    uniTile: { flexDirection: "row", alignItems: "center", gap: SPACING.md, borderRadius: RADIUS.md, padding: SPACING.md, minHeight: 84 },
+    uniTileEmpty: { borderWidth: 1, borderStyle: "dashed", borderColor: COLORS.border },
+    uniEmptyText: { flex: 1, fontSize: 15, fontWeight: "700", color: COLORS.plum },
+    uniBadge: { width: 44, height: 44, borderRadius: 22, borderWidth: 1.5, alignItems: "center", justifyContent: "center", opacity: 0.95 },
+    uniLabel: { fontSize: 11, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.8, opacity: 0.8 },
+    uniName: { fontSize: 20, fontWeight: "800", marginTop: 2 },
+    uniChange: { fontSize: 13, fontWeight: "700", opacity: 0.9 },
     divider: { height: 1, backgroundColor: COLORS.border, marginHorizontal: SPACING.md },
     fieldRow: { flexDirection: "row", alignItems: "center", gap: SPACING.sm, paddingHorizontal: SPACING.md, paddingVertical: 12 },
     fieldLabel: { fontSize: 13, fontWeight: "600", color: COLORS.textMuted, width: 80 },
@@ -462,6 +532,22 @@ function makeStyles(COLORS: ReturnType<typeof useTheme>["colors"]) {
     modalHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: SPACING.md, paddingVertical: SPACING.sm, borderBottomWidth: 1, borderBottomColor: COLORS.border },
     modalTitle: { fontSize: 17, fontWeight: "700", color: COLORS.text },
     modalCancel: { fontSize: 15, color: COLORS.plum },
+    uniBadgeLogo: { width: 52, height: 52, borderRadius: 26, backgroundColor: "#ffffff", alignItems: "center", justifyContent: "center" },
+    uniBadgeImg: { width: 38, height: 38 },
+    uniSearchWrap: { flexDirection: "row", alignItems: "center", gap: SPACING.sm, marginHorizontal: SPACING.md, marginTop: SPACING.sm, paddingHorizontal: SPACING.md, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.sm },
+    uniSearchInput: { flex: 1, paddingVertical: 12, fontSize: 15, color: COLORS.text },
+    uniDisclaimerBar: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: COLORS.border, backgroundColor: COLORS.background, paddingVertical: SPACING.sm, paddingHorizontal: SPACING.md },
+    uniDisclaimer: { textAlign: "center", color: COLORS.textMuted, fontSize: 11, lineHeight: 15 },
+    uniEmpty: { textAlign: "center", color: COLORS.textMuted, fontSize: 14, paddingTop: SPACING.xl },
+    uniGrid: { padding: SPACING.md, gap: SPACING.sm, paddingBottom: SPACING.xl },
+    uniGridRow: { gap: SPACING.sm },
+    uniGridTile: { flex: 1, alignItems: "center", justifyContent: "center", minHeight: 150, gap: SPACING.sm, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.md, paddingVertical: SPACING.md, paddingHorizontal: SPACING.sm },
+    uniGridTileSelected: { borderColor: COLORS.plum, borderWidth: 2 },
+    uniLogoWrap: { width: 84, height: 84, borderRadius: 42, backgroundColor: "#ffffff", borderWidth: 2, alignItems: "center", justifyContent: "center" },
+    uniLogo: { width: 60, height: 60 },
+    uniGridName: { fontSize: 14, fontWeight: "700", color: COLORS.text, textAlign: "center" },
+    uniGridCheck: { position: "absolute", top: 8, right: 8, width: 22, height: 22, borderRadius: 11, backgroundColor: COLORS.plum, alignItems: "center", justifyContent: "center" },
+    uniGridCheckText: { color: COLORS.background, fontSize: 13, fontWeight: "800" },
     modalList: { padding: SPACING.md, gap: SPACING.sm },
     uniOption: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 8, paddingHorizontal: SPACING.sm, borderRadius: RADIUS.sm },
     uniOptionSelected: { backgroundColor: COLORS.primaryLight },

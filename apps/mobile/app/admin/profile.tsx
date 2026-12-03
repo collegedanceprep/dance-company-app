@@ -1,7 +1,8 @@
-import { View, Text, StyleSheet, TouchableOpacity, Alert, ActivityIndicator } from "react-native"
+import { View, Text, StyleSheet, TouchableOpacity, Alert, ActivityIndicator, ScrollView } from "react-native"
 import { API_BASE } from "@/lib/config"
 import { SafeAreaView } from "react-native-safe-area-context"
 import { useRouter, useFocusEffect } from "expo-router"
+import { ViewSwitcher } from "@/components/ViewSwitcher"
 import { Crown, LayoutDashboard, Users, LogOut, Sun, Moon, Smartphone, Link, CalendarCheck, CalendarX } from "lucide-react-native"
 import * as WebBrowser from "expo-web-browser"
 import { SPACING, RADIUS, initials } from "@/constants/theme"
@@ -81,7 +82,7 @@ export default function AdminProfileScreen() {
   async function handleSignOut() {
     Alert.alert("Sign out", "Are you sure you want to sign out?", [
       { text: "Cancel", style: "cancel" },
-      { text: "Sign out", style: "destructive", onPress: async () => { await signOut(); router.replace("/(auth)/sign-in") } },
+      { text: "Sign out", style: "destructive", onPress: async () => { await signOut(); router.replace("/(auth)/landing") } },
     ])
   }
 
@@ -98,7 +99,7 @@ export default function AdminProfileScreen() {
             try {
               await authClient.$fetch(`${API_BASE}/api/member/delete-account`, { method: "DELETE" })
               await signOut()
-              router.replace("/(auth)/sign-in")
+              router.replace("/(auth)/landing")
             } catch {
               Alert.alert("Error", "Failed to delete account. Please try again.")
             }
@@ -118,39 +119,22 @@ export default function AdminProfileScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
-      <View style={styles.content}>
+      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.titleRow}>
           <View />
-          <TouchableOpacity onPress={handleDeleteAccount} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-            <Text style={styles.deleteTiny}>Delete Account</Text>
+          <TouchableOpacity style={styles.signOutTop} onPress={handleSignOut} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} activeOpacity={0.8}>
+            <LogOut size={16} color={COLORS.textSecondary} />
+            <Text style={styles.signOutText}>Sign out</Text>
           </TouchableOpacity>
         </View>
         <View style={styles.avatarWrap}>
           <View style={styles.avatar}><Text style={styles.avatarText}>{initials(name || email || "?")}</Text></View>
           <Text style={styles.name}>{name || "(no name)"}</Text>
           <Text style={styles.email}>{email}</Text>
-          <View style={styles.roleBadge}><Crown size={12} color={COLORS.accent} /><Text style={styles.roleText}>Admin</Text></View>
+          <ViewSwitcher current="admin" actualRole="admin" />
         </View>
 
-        <View style={styles.section}>
-          <Text style={styles.sectionLabel}>SWITCH VIEW</Text>
-          <TouchableOpacity style={styles.row} onPress={() => router.replace("/member")} activeOpacity={0.7}>
-            <View style={styles.rowIcon}><Users size={18} color={COLORS.accent} /></View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.rowTitle}>Member view</Text>
-              <Text style={styles.rowSub}>See the app as a member</Text>
-            </View>
-          </TouchableOpacity>
-          <View style={styles.divider} />
-          <TouchableOpacity style={styles.row} onPress={() => router.replace("/portal")} activeOpacity={0.7}>
-            <View style={styles.rowIcon}><LayoutDashboard size={18} color={COLORS.accent} /></View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.rowTitle}>PrepMaster View</Text>
-              <Text style={styles.rowSub}>See the app as a Prep Master</Text>
-            </View>
-          </TouchableOpacity>
-        </View>
-
+        <View style={styles.sectionDivider} />
         <View>
           <Text style={[styles.sectionLabel, { marginBottom: 8 }]}>CONNECTED ACCOUNTS</Text>
           <View style={styles.connectedRow}>
@@ -181,6 +165,7 @@ export default function AdminProfileScreen() {
           </View>
         </View>
 
+        <View style={styles.sectionDivider} />
         <View style={styles.section}>
           <Text style={styles.sectionLabel}>APPEARANCE</Text>
           <View style={styles.themeRow}>
@@ -201,11 +186,10 @@ export default function AdminProfileScreen() {
           </View>
         </View>
 
-        <TouchableOpacity style={styles.signOutBtn} onPress={handleSignOut} activeOpacity={0.7}>
-          <LogOut size={16} color={COLORS.red} />
-          <Text style={styles.signOutText}>Sign out</Text>
+        <TouchableOpacity style={styles.deleteBottom} onPress={handleDeleteAccount} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+          <Text style={styles.deleteTiny}>Delete Account</Text>
         </TouchableOpacity>
-      </View>
+      </ScrollView>
     </SafeAreaView>
   )
 }
@@ -213,7 +197,7 @@ export default function AdminProfileScreen() {
 function makeStyles(COLORS: ReturnType<typeof useTheme>["colors"]) {
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: COLORS.background },
-    content: { flex: 1, padding: SPACING.md, gap: SPACING.lg },
+    content: { flexGrow: 1, padding: SPACING.md, gap: SPACING.lg },
     avatarWrap: { alignItems: "center", gap: SPACING.sm, paddingTop: SPACING.lg },
     avatar: { width: 80, height: 80, borderRadius: RADIUS.full, backgroundColor: COLORS.pinkLight, alignItems: "center", justifyContent: "center" },
     avatarText: { fontSize: 28, fontWeight: "700", color: COLORS.primary },
@@ -235,9 +219,12 @@ function makeStyles(COLORS: ReturnType<typeof useTheme>["colors"]) {
     accountRow: { borderRadius: 0 },
     accountRowLinked: { backgroundColor: COLORS.greenLight },
     signOutBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, padding: SPACING.md, borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.surface },
-    signOutText: { fontSize: 15, fontWeight: "600", color: COLORS.red },
+    signOutText: { fontSize: 15, fontWeight: "600", color: COLORS.textSecondary },
     titleRow: { flexDirection: "row", justifyContent: "flex-end" },
+    sectionDivider: { height: 1, backgroundColor: COLORS.border },
     deleteTiny: { fontSize: 12, color: COLORS.red, fontWeight: "500" },
+    deleteBottom: { alignSelf: "center", marginTop: "auto", paddingVertical: SPACING.sm },
+    signOutTop: { flexDirection: "row", alignItems: "center", gap: 6, borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.sm, paddingVertical: 6, paddingHorizontal: 12 },
     connectedRow: { flexDirection: "row", gap: SPACING.lg },
     connectedItem: { flexDirection: "row", alignItems: "center", gap: 6 },
     dot: { width: 7, height: 7, borderRadius: 4 },

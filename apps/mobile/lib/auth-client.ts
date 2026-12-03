@@ -17,7 +17,7 @@ async function handleUnauthorized(url: string) {
     // Only act on a definite "no session"; a network failure leaves things alone.
     if (data?.session || (error && error.status !== 401)) return
     await authClient.signOut().catch(() => {})
-    router.replace("/(auth)/sign-in")
+    router.replace("/(auth)/landing")
   } finally {
     handlingExpiry = false
   }

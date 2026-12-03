@@ -1,9 +1,11 @@
+import { PullRefreshBrand, pullTint } from "@/components/CdpLoader"
+import { CdpLoader } from "@/components/CdpLoader"
 import { useState, useCallback, useEffect } from "react"
 import { API_BASE } from "@/lib/config"
 import { AuthImage } from "@/components/AuthImage"
 import {
   View, Text, StyleSheet, SectionList, TextInput, TouchableOpacity,
-  Modal, ScrollView, RefreshControl, ActivityIndicator, Alert, Image,
+  Modal, ScrollView, RefreshControl, Alert, Image,
 } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 import { Search, ChevronDown, ChevronUp, Plus, X, Ticket, Package, Trash2, CalendarDays, Check, UserX } from "lucide-react-native"
@@ -72,7 +74,7 @@ export default function AdminMembersScreen() {
   if (loading) {
     return (
       <SafeAreaView style={styles.safe} edges={["top"]}>
-        <View style={styles.center}><ActivityIndicator size="large" color={COLORS.primary} /></View>
+        <View style={styles.center}><CdpLoader /></View>
       </SafeAreaView>
     )
   }
@@ -134,11 +136,12 @@ export default function AdminMembersScreen() {
         </TouchableOpacity>
       </View>
 
-      <SectionList
+      <PullRefreshBrand refreshing={refreshing} />
+      <SectionList contentInsetAdjustmentBehavior="automatic"
         sections={sections}
         keyExtractor={(item) => item.kind === "pending" ? item.user.id : item.member.id}
         contentContainerStyle={[styles.list, isEmpty && { flex: 1 }]}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.primary} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={pullTint(COLORS.primary)} colors={[COLORS.primary]} />}
         stickySectionHeadersEnabled={false}
         renderSectionHeader={({ section }) => (
           <SectionHeader title={section.title} icon={section.icon} collapsed={section.collapsed} onToggle={section.onToggle} COLORS={COLORS} styles={styles} />
@@ -512,7 +515,7 @@ function AddMemberForm({ onClose, onSuccess }: { onClose: () => void; onSuccess:
         <Text style={styles.modalTitle}>Add New Member</Text>
         <TouchableOpacity onPress={onClose} hitSlop={8}><X size={22} color={COLORS.text} /></TouchableOpacity>
       </View>
-      <ScrollView contentContainerStyle={styles.formBody}>
+      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.formBody}>
         <Text style={styles.formHint}>Creates a member record in Airtable. They'll be linked automatically when they sign in with the same email.</Text>
         <FormField label="Full name *" value={name} onChangeText={setName} placeholder="Jane Doe" />
         <FormField label="Email *" value={email} onChangeText={setEmail} placeholder="jane@example.com" keyboardType="email-address" />

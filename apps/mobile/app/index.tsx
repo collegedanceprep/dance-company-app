@@ -1,6 +1,7 @@
+import { CdpLoader } from "@/components/CdpLoader"
 import { useEffect, useState } from "react"
 import { API_BASE } from "@/lib/config"
-import { View, ActivityIndicator, Text, TouchableOpacity } from "react-native"
+import { View, Text, TouchableOpacity } from "react-native"
 import { useRouter } from "expo-router"
 import { authClient, useSession } from "@/lib/auth-client"
 import { useColors } from "@/lib/theme-context"
@@ -20,7 +21,7 @@ export default function Index() {
     setLoadFailed(false)
 
     if (!session?.user) {
-      router.replace("/(auth)/sign-in")
+      router.replace("/(auth)/landing")
       return
     }
 
@@ -30,7 +31,13 @@ export default function Index() {
         // failure must not: sign-in bounces anyone with a saved session straight
         // back here, which looped forever (and hammered /api/me) during outages.
         const httpStatus = (error as { status?: number } | null)?.status
-        if (httpStatus === 401 || httpStatus === 403) { router.replace("/(auth)/sign-in"); return }
+        if (httpStatus === 401 || httpStatus === 403) {
+          // The saved login is no longer valid on the server. Clear it locally, otherwise the
+          // sign-in screen sees the stale session, redirects back here, and we loop forever.
+          await authClient.signOut().catch(() => {})
+          router.replace("/(auth)/landing")
+          return
+        }
         if (error || !data) { setLoadFailed(true); return }
         const role: string = (data as any).role ?? "dancer"
         const status: string = (data as any).status ?? "active"
@@ -88,7 +95,7 @@ export default function Index() {
 
   return (
     <View style={{ flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: COLORS.background }}>
-      <ActivityIndicator size="large" color={COLORS.primary} />
+      <CdpLoader />
     </View>
   )
 }

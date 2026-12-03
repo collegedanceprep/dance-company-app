@@ -1,3 +1,5 @@
+import { PullRefreshBrand, pullTint } from "@/components/CdpLoader"
+import { CdpLoader } from "@/components/CdpLoader"
 import { useEffect, useState, useCallback, useMemo } from "react"
 import { API_BASE } from "@/lib/config"
 import {
@@ -189,14 +191,15 @@ export default function PortalScheduleScreen() {
   if (loading) {
     return (
       <SafeAreaView style={styles.safe} edges={["top"]}>
-        <View style={styles.center}><ActivityIndicator size="large" color={COLORS.primary} /></View>
+        <View style={styles.center}><CdpLoader /></View>
       </SafeAreaView>
     )
   }
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.primary} />}>
+      <PullRefreshBrand refreshing={refreshing} />
+      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={pullTint(COLORS.primary)} colors={[COLORS.primary]} />}>
         <View style={styles.pageHeader}>
           <Text style={styles.pageTitle}>Schedule</Text>
           <Text style={styles.pageSub}>Your calendar and booking availability.</Text>
@@ -339,7 +342,7 @@ function makeStyles(COLORS: ReturnType<typeof useColors>) {
     center: { flex: 1, justifyContent: "center", alignItems: "center" },
     scroll: { padding: SPACING.md, gap: SPACING.md, paddingBottom: SPACING.xl },
     pageHeader: { gap: 4 },
-    pageTitle: { fontSize: 26, fontWeight: "700", color: COLORS.text, fontFamily: "Anton_400Regular", textTransform: "uppercase", letterSpacing: 0.5 },
+    pageTitle: { fontSize: 26, color: COLORS.text, fontFamily: "Sora_700Bold" },
     pageSub: { fontSize: 13, color: COLORS.textMuted },
     card: { backgroundColor: COLORS.surface, borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.border, overflow: "hidden" },
     collapseHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", padding: SPACING.md },

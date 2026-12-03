@@ -14,7 +14,6 @@ import {
   Sora_600SemiBold,
   Sora_700Bold,
 } from "@expo-google-fonts/sora"
-import { Anton_400Regular } from "@expo-google-fonts/anton"
 import {
   Geist_400Regular,
   Geist_500Medium,
@@ -30,6 +29,7 @@ import {
 import { useRouter, usePathname } from "expo-router"
 import { useSession, authClient } from "@/lib/auth-client"
 import { ThemeProvider, useTheme } from "@/lib/theme-context"
+import { TourProvider } from "@/lib/tour"
 
 WebBrowser.maybeCompleteAuthSession()
 SplashScreen.preventAutoHideAsync()
@@ -138,7 +138,6 @@ export default function RootLayout() {
     Sora_500Medium,
     Sora_600SemiBold,
     Sora_700Bold,
-    Anton_400Regular,
     Geist_400Regular,
     Geist_500Medium,
     Geist_600SemiBold,
@@ -153,7 +152,9 @@ export default function RootLayout() {
 
   return (
     <ThemeProvider>
-      <RootLayoutInner />
+      <TourProvider>
+        <RootLayoutInner />
+      </TourProvider>
     </ThemeProvider>
   )
 }

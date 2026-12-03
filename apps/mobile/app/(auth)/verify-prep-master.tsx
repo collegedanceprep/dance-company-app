@@ -160,7 +160,7 @@ function makeStyles(COLORS: ReturnType<typeof useColors>) {
     backText: { fontSize: 14, color: COLORS.textMuted },
     logoWrap: { alignItems: "center", marginBottom: SPACING.md },
     logo: { fontSize: 40, fontWeight: "800", color: COLORS.primary, letterSpacing: 2 },
-    heading: { fontSize: 24, fontWeight: "700", color: COLORS.text },
+    heading: { fontFamily: "Sora_700Bold", fontSize: 24, color: COLORS.text },
     sub: { fontSize: 14, color: COLORS.textMuted, lineHeight: 20 },
     field: { gap: 6 },
     label: { fontSize: 13, fontWeight: "600", color: COLORS.textSecondary },
@@ -171,9 +171,9 @@ function makeStyles(COLORS: ReturnType<typeof useColors>) {
     secondaryBtn: { alignItems: "center", padding: SPACING.sm },
     secondaryBtnText: { fontSize: 14, color: COLORS.textMuted },
     iconWrap: { width: 72, height: 72, borderRadius: 36, justifyContent: "center", alignItems: "center" },
-    successTitle: { fontSize: 26, fontWeight: "700", color: COLORS.text },
+    successTitle: { fontFamily: "Sora_700Bold", fontSize: 26, color: COLORS.text },
     successSub: { fontSize: 15, color: COLORS.textMuted, textAlign: "center", lineHeight: 22 },
-    failTitle: { fontSize: 24, fontWeight: "700", color: COLORS.text },
+    failTitle: { fontFamily: "Sora_700Bold", fontSize: 24, color: COLORS.text },
     failSub: { fontSize: 14, color: COLORS.textMuted, textAlign: "center", lineHeight: 21 },
   })
 }

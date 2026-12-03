@@ -1,3 +1,4 @@
+import { CdpLoader } from "@/components/CdpLoader"
 import { useEffect, useState, useCallback, useMemo } from "react"
 import { API_BASE } from "@/lib/config"
 import {
@@ -5,7 +6,7 @@ import {
   ActivityIndicator, TextInput, Alert, KeyboardAvoidingView, Platform, Image,
 } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
-import { useRouter, useFocusEffect } from "expo-router"
+import { useRouter, useFocusEffect, useLocalSearchParams } from "expo-router"
 import { ChevronLeft, ChevronRight, Check, Users, CalendarOff } from "lucide-react-native"
 import { authClient, useSession } from "@/lib/auth-client"
 import { SPACING, RADIUS } from "@/constants/theme"
@@ -148,8 +149,9 @@ function CoachStep({ coaches, onSelect }: { coaches: Coach[]; onSelect: (c: Coac
 }
 
 function BookingStep({
-  detail, plans, credits, onBack, onConfirm, confirming,
+  detail, plans, credits, initialPlanId, onBack, onConfirm, confirming,
 }: {
+  initialPlanId?: string
   detail: CoachDetail; plans: MemberPlan[]; credits: number; onBack: () => void
   onConfirm: (args: { date: string; time: string; notes: string; planId?: string; planSessions?: number; sessionType?: string }) => void
   confirming: boolean
@@ -163,7 +165,9 @@ function BookingStep({
   const [notes, setNotes] = useState("")
   const [selectedDuration, setSelectedDuration] = useState<"private-30" | "private-45" | "private-60" | "private-90" | null>(null)
   const activePlans = useMemo(() => plans.filter((p) => planDisplayStatus(p) === "Active"), [plans])
-  const [selectedPlanId, setSelectedPlanId] = useState<string | null>(activePlans.length === 1 ? activePlans[0].id : null)
+  const [selectedPlanId, setSelectedPlanId] = useState<string | null>(
+    activePlans.find((p) => p.id === initialPlanId)?.id ?? (activePlans.length === 1 ? activePlans[0].id : null),
+  )
   const showPlanPicker = activePlans.length > 1
   const effectivePlan = activePlans.find((p) => p.id === selectedPlanId) ?? (activePlans.length === 1 ? activePlans[0] : null)
 
@@ -241,6 +245,10 @@ function BookingStep({
     if (confirming) return
     if (!selectedDate || !selectedTime || !activeDuration) {
       Alert.alert("Almost there", !selectedDate ? "Pick a date first." : !selectedTime ? "Pick a time first." : "Choose a session length first.")
+      return
+    }
+    if (!effectivePlan && showPlanPicker) {
+      Alert.alert("Choose a credit", "Tap the credit you want to use under \"Choose your credit\", then confirm.")
       return
     }
     if (!effectivePlan && !noStructuredCredits) {
@@ -400,6 +408,8 @@ type Step = "coaches" | "booking"
 
 export default function BookScreen() {
   const router = useRouter()
+  // Set when the dancer tapped a specific credit on Home.
+  const { planId } = useLocalSearchParams<{ planId?: string }>()
   const { data: session } = useSession()
   const COLORS = useColors()
   const styles = makeStyles(COLORS)
@@ -455,7 +465,7 @@ export default function BookScreen() {
     const activePlans = plans.filter((p) => planDisplayStatus(p) === "Active")
     if (activePlans.length === 0 && credits < 1) {
       Alert.alert("No credits", "You need at least 1 credit to book a session.", [
-        { text: "View Plans", onPress: () => router.push("/member/plans" as any) },
+        { text: "View Plans", onPress: () => router.dismissTo("/member/plans" as any) },
         { text: "Cancel", style: "cancel" },
       ])
       return
@@ -494,7 +504,7 @@ export default function BookScreen() {
       const result = data as { ok: boolean; id?: string; error?: string; creditCost?: number; newCredits?: number }
       if (!result.ok) {
         if (result.error === "NO_CREDITS") {
-          Alert.alert("No credits", "Purchase a package to book a session.", [{ text: "View Plans", onPress: () => router.push("/member/plans" as any) }, { text: "Cancel", style: "cancel" }])
+          Alert.alert("No credits", "Purchase a package to book a session.", [{ text: "View Plans", onPress: () => router.dismissTo("/member/plans" as any) }, { text: "Cancel", style: "cancel" }])
         } else { Alert.alert("Could not book", result.error ?? "Please try again.") }
         return
       }
@@ -525,14 +535,14 @@ export default function BookScreen() {
         </View>
       ) : null}
       {coachesLoading ? (
-        <View style={styles.center}><ActivityIndicator size="large" color={COLORS.primary} /></View>
+        <View style={styles.center}><CdpLoader /></View>
       ) : step === "coaches" ? (
         <>
-          {detailLoading && <View style={styles.loadingOverlay}><ActivityIndicator size="large" color={COLORS.primary} /></View>}
+          {detailLoading && <View style={styles.loadingOverlay}><CdpLoader /></View>}
           <CoachStep coaches={coaches} onSelect={handleSelectCoach} />
         </>
       ) : detail ? (
-        <BookingStep detail={detail} plans={plans} credits={credits} onBack={() => { setStep("coaches"); setDetail(null) }} onConfirm={handleConfirm} confirming={confirming} />
+        <BookingStep detail={detail} plans={plans} credits={credits} initialPlanId={planId} onBack={() => { setStep("coaches"); setDetail(null) }} onConfirm={handleConfirm} confirming={confirming} />
       ) : null}
     </SafeAreaView>
   )
@@ -544,7 +554,7 @@ function makeStyles(COLORS: ReturnType<typeof useColors>) {
     center: { flex: 1, justifyContent: "center", alignItems: "center" },
     header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: SPACING.md, paddingVertical: SPACING.sm, borderBottomWidth: 1, borderBottomColor: COLORS.border },
     backBtn: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
-    headerTitle: { fontSize: 17, fontWeight: "700", color: COLORS.text, flex: 1, textAlign: "center" },
+    headerTitle: { fontSize: 17, fontFamily: "Sora_600SemiBold", color: COLORS.text, flex: 1, textAlign: "center" },
     loadingOverlay: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(0,0,0,0.15)", justifyContent: "center", alignItems: "center", zIndex: 10 },
     parentBanner: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: COLORS.primaryLight, paddingHorizontal: SPACING.md, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: COLORS.border },
     parentBannerText: { fontSize: 13, fontWeight: "600", color: COLORS.plum },

@@ -1,3 +1,4 @@
+import { CdpLoader } from "@/components/CdpLoader"
 import { useEffect, useState } from "react"
 import { API_BASE } from "@/lib/config"
 import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, FlatList } from "react-native"
@@ -49,13 +50,13 @@ export default function ChildPickerScreen() {
 
   async function handleSignOut() {
     await signOut()
-    router.replace("/(auth)/sign-in")
+    router.replace("/(auth)/landing")
   }
 
   if (loading) {
     return (
       <SafeAreaView style={styles.safe}>
-        <View style={styles.center}><ActivityIndicator color={COLORS.primary} size="large" /></View>
+        <View style={styles.center}><CdpLoader /></View>
       </SafeAreaView>
     )
   }
@@ -144,7 +145,7 @@ function makeStyles(COLORS: any) {
       alignItems: "center", justifyContent: "center",
       marginBottom: SPACING.md,
     },
-    title: { fontSize: 24, fontWeight: "700", color: COLORS.text, textAlign: "center", fontFamily: "Anton_400Regular", textTransform: "uppercase", letterSpacing: 0.5 },
+    title: { fontSize: 24, color: COLORS.text, textAlign: "center", fontFamily: "Sora_700Bold" },
     subtitle: { fontSize: 14, color: COLORS.textMuted, textAlign: "center", marginTop: 6, lineHeight: 20 },
     card: {
       flexDirection: "row",

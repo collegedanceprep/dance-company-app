@@ -9,6 +9,7 @@ export type ClientProfile = {
   email: string
   phone: string
   goals: string
+  dreamSchools: string[]
   creditsRemaining: number
   singleCredits: { "30": number; "45": number; "60": number; "90": number }
   parentEmail: string
@@ -113,6 +114,7 @@ export async function resolveClientProfile(
         email: chosen.fields.Email ?? "",
         phone: chosen.fields.Phone ?? "",
         goals: chosen.fields.Goals ?? "",
+        dreamSchools: chosen.fields["Dream Schools"] ?? [],
         creditsRemaining: chosen.fields["Credits Remaining"] ?? 0,
         singleCredits: {
           "30": chosen.fields["Single Credits 30"] ?? 0,
@@ -154,6 +156,7 @@ export async function resolveClientProfile(
           email: chosen.fields.Email ?? "",
           phone: chosen.fields.Phone ?? "",
           goals: chosen.fields.Goals ?? "",
+          dreamSchools: chosen.fields["Dream Schools"] ?? [],
           creditsRemaining: chosen.fields["Credits Remaining"] ?? 0,
           singleCredits: {
             "30": chosen.fields["Single Credits 30"] ?? 0,
@@ -176,6 +179,7 @@ export async function resolveClientProfile(
         email: user.email,
         phone: "",
         goals: "",
+        dreamSchools: [],
         creditsRemaining: 0,
         singleCredits: { "30": 0, "45": 0, "60": 0, "90": 0 },
         parentEmail: user.email,
@@ -205,6 +209,7 @@ export async function resolveClientProfile(
         email: chosen.fields.Email ?? "",
         phone: chosen.fields.Phone ?? "",
         goals: chosen.fields.Goals ?? "",
+        dreamSchools: chosen.fields["Dream Schools"] ?? [],
         creditsRemaining: chosen.fields["Credits Remaining"] ?? 0,
         singleCredits: {
           "30": chosen.fields["Single Credits 30"] ?? 0,
@@ -237,6 +242,7 @@ export async function resolveClientProfile(
     email: record?.fields.Email ?? user.email,
     phone: record?.fields.Phone ?? "",
     goals: record?.fields.Goals ?? "",
+    dreamSchools: record?.fields["Dream Schools"] ?? [],
     creditsRemaining: record?.fields["Credits Remaining"] ?? 0,
     singleCredits: {
       "30": record?.fields["Single Credits 30"] ?? 0,

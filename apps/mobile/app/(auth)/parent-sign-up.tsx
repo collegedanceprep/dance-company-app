@@ -135,14 +135,14 @@ export default function ParentSignUpScreen() {
           <TouchableOpacity style={styles.googleBtn} onPress={() => { setGoogleLoading(true); promptAsync() }} disabled={googleLoading || loading} activeOpacity={0.85}>
             {googleLoading
               ? <ActivityIndicator color="#14111c" />
-              : <Text style={styles.googleBtnText}>Continue with Google</Text>}
+              : <Text style={styles.googleBtnText}>Sign up with Google</Text>}
           </TouchableOpacity>
 
           {appleAuthAvailable && (
             <TouchableOpacity style={styles.appleBtn} onPress={handleApple} disabled={appleLoading || loading} activeOpacity={0.85}>
               {appleLoading
                 ? <ActivityIndicator color="#fff" />
-                : <Text style={styles.appleBtnText}>Continue with Apple</Text>}
+                : <Text style={styles.appleBtnText}>Sign up with Apple</Text>}
             </TouchableOpacity>
           )}
 
@@ -205,7 +205,7 @@ function makeStyles(COLORS: ReturnType<typeof useColors>) {
     topSection: { alignItems: "center", marginBottom: SPACING.xl, paddingTop: SPACING.lg },
     logo: { fontSize: 40, fontWeight: "800", color: COLORS.primary, letterSpacing: 2 },
     logoSub: { fontSize: 13, color: COLORS.text, fontWeight: "500", marginTop: 4, marginBottom: SPACING.lg },
-    heading: { fontSize: 26, fontWeight: "700", color: COLORS.text, marginBottom: 6, textAlign: "center", fontFamily: "Anton_400Regular", textTransform: "uppercase", letterSpacing: 0.5 },
+    heading: { fontSize: 26, color: COLORS.text, marginBottom: 6, textAlign: "center", fontFamily: "Sora_700Bold" },
     sub: { fontSize: 14, color: COLORS.textMuted, textAlign: "center", lineHeight: 20 },
     appleBtn: { backgroundColor: "#000000", borderWidth: 1, borderColor: "#3a3a3c", borderRadius: RADIUS.sm, padding: SPACING.md, alignItems: "center", marginBottom: SPACING.md },
     appleBtnText: { color: "#ffffff", fontSize: 15, fontWeight: "600" },

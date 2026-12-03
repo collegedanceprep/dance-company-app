@@ -30,7 +30,7 @@ export default function MemberPlansScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           <Text style={styles.title}>Your Training, Your Choice!</Text>
           <Text style={styles.subtitle}>Every session is a full hour, one-on-one with the PrepMaster of your choice.{" "}<Text style={styles.subtitleAccent}>Book more, save more.</Text>{" "}Use pack credits for shorter sessions, too!</Text>
@@ -111,7 +111,7 @@ function makeStyles(COLORS: ReturnType<typeof useColors>) {
     safe: { flex: 1, backgroundColor: COLORS.background },
     scroll: { padding: SPACING.md, gap: SPACING.lg, paddingBottom: SPACING.xl },
     header: { gap: SPACING.sm, alignItems: "center", paddingTop: SPACING.sm },
-    title: { fontSize: 24, fontWeight: "700", color: COLORS.text, textAlign: "center", fontFamily: "Anton_400Regular", textTransform: "uppercase", letterSpacing: 0.5 },
+    title: { fontSize: 24, color: COLORS.text, textAlign: "center", fontFamily: "Sora_700Bold" },
     subtitle: { fontSize: 13, fontWeight: "700", color: COLORS.text, textAlign: "center", lineHeight: 20 },
     subtitleAccent: { fontSize: 13, fontWeight: "700", color: COLORS.plum },
     section: { gap: SPACING.sm },

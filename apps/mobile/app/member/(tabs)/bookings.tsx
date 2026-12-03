@@ -1,15 +1,19 @@
+import { PullRefreshBrand, pullTint } from "@/components/CdpLoader"
+import { CdpLoader } from "@/components/CdpLoader"
+import { getTimezoneAbbr } from "@/lib/time-utils"
 import { useEffect, useState, useCallback, useMemo, useRef } from "react"
 import { API_BASE } from "@/lib/config"
 import {
-  View, Text, FlatList, ScrollView, RefreshControl,
-  ActivityIndicator, TouchableOpacity, Dimensions,
+  View, Text, FlatList, ScrollView, RefreshControl, TouchableOpacity, Dimensions,
 } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 import { useRouter, useLocalSearchParams, useFocusEffect } from "expo-router"
-import { Plus, ChevronRight, List, CalendarDays, ChevronLeft } from "lucide-react-native"
+import { Plus, ChevronRight, CalendarDays, ChevronLeft } from "lucide-react-native"
 import { authClient } from "@/lib/auth-client"
 import { SPACING, RADIUS } from "@/constants/theme"
-import { useColors } from "@/lib/theme-context"
+import { useColors, useTheme } from "@/lib/theme-context"
+import { useTourTarget } from "@/lib/tour"
+import SegmentedControl from "@expo/ui/community/segmented-control"
 import { BookingDetailModal, formatDate, formatTime, type Booking } from "@/components/BookingDetailModal"
 
 const SCREEN_WIDTH = Dimensions.get("window").width
@@ -48,7 +52,7 @@ function formatEventTime(iso: string | null): string {
   const { hour, minute } = parseTime(iso)
   const period = hour >= 12 ? "PM" : "AM"
   const h = hour === 0 ? 12 : hour > 12 ? hour - 12 : hour
-  return `${h}:${String(minute).padStart(2, "0")} ${period}`
+  return `${h}:${String(minute).padStart(2, "0")} ${period} ${getTimezoneAbbr()}`.trim()
 }
 
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
@@ -165,7 +169,7 @@ function HourlyView({
   const currentTimeTop = isToday ? (now.getHours() - START_HOUR + now.getMinutes() / 60) * HOUR_HEIGHT : null
 
   return (
-    <ScrollView ref={scrollRef} showsVerticalScrollIndicator={false} style={{ flex: 1 }}>
+    <ScrollView contentInsetAdjustmentBehavior="automatic" ref={scrollRef} showsVerticalScrollIndicator={false} style={{ flex: 1 }}>
       <View style={{ paddingHorizontal: SPACING.md, paddingBottom: 80 }}>
         <View style={{ flexDirection: "row" }}>
           {/* Hour labels */}
@@ -237,6 +241,7 @@ function CalendarView({
   const todayIso = toIso(today)
   const [selectedDate, setSelectedDate] = useState(todayIso)
   const [viewMonth, setViewMonth] = useState(new Date(today.getFullYear(), today.getMonth(), 1))
+  const { isDark } = useTheme()
   const [filter, setFilter] = useState<CalFilter>("month")
 
   // Map ISO date → calendar events
@@ -352,7 +357,7 @@ function CalendarView({
             : { bg: COLORS.grayLight, text: COLORS.textMuted }
           return (
             <TouchableOpacity key={b.id} onPress={() => onBookingPress(b)} activeOpacity={0.8}>
-              <View style={{ backgroundColor: COLORS.surface, borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.plum, borderLeftWidth: 4, borderLeftColor: COLORS.primary, padding: SPACING.md }}>
+              <View style={{ backgroundColor: COLORS.surface, borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.border, borderLeftWidth: 4, borderLeftColor: COLORS.primary, padding: SPACING.md }}>
                 <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
                   <Text style={{ fontSize: 14, fontWeight: "600", color: COLORS.text, flex: 1, marginRight: SPACING.sm }}>Session w/ {b.prepMasterName || "PrepMaster"}</Text>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -383,13 +388,13 @@ function CalendarView({
   return (
     <View style={{ flex: 1 }}>
       {/* Filter tabs */}
-      <View style={{ flexDirection: "row", alignSelf: "center", marginBottom: SPACING.sm, borderRadius: RADIUS.sm, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.surface, overflow: "hidden" }}>
-        {(["day", "month"] as CalFilter[]).map((f) => (
-          <TouchableOpacity key={f} style={{ alignItems: "center", paddingVertical: 5, paddingHorizontal: SPACING.lg, backgroundColor: filter === f ? COLORS.primary : "transparent" }} onPress={() => setFilterMode(f)} activeOpacity={0.8}>
-            <Text style={{ fontSize: 11, fontWeight: "600", color: filter === f ? "#fff" : COLORS.textMuted, textTransform: "capitalize" }}>{f}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
+      <SegmentedControl
+        values={["Day", "Month"]}
+        selectedIndex={filter === "day" ? 0 : 1}
+        appearance={isDark ? "dark" : "light"}
+        onChange={(e) => setFilterMode(e.nativeEvent.selectedSegmentIndex === 0 ? "day" : "month")}
+        style={{ width: 180, alignSelf: "center", marginBottom: SPACING.sm }}
+      />
 
       {/* Nav header */}
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: SPACING.md, marginBottom: SPACING.sm }}>
@@ -409,7 +414,9 @@ function CalendarView({
 
       {/* Month grid */}
       {filter === "month" && (
-        <ScrollView showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.primary} />}>
+        <>
+        <PullRefreshBrand refreshing={refreshing} />
+        <ScrollView contentInsetAdjustmentBehavior="automatic" showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={pullTint(COLORS.primary)} colors={[COLORS.primary]} />}>
           {/* Day headers */}
           <View style={{ flexDirection: "row", paddingHorizontal: SPACING.md, marginBottom: 4 }}>
             {DAY_LABELS.map((d, i) => (
@@ -436,7 +443,7 @@ function CalendarView({
                       activeOpacity={0.7}
                     >
                       <View style={{ width: 28, height: 28, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: isSelected ? COLORS.primary : isToday ? COLORS.primaryLight : "transparent" }}>
-                        <Text style={{ fontSize: 14, fontWeight: isToday || isSelected ? "700" : "400", color: isSelected ? "#fff" : !inMonth ? COLORS.border : isToday ? COLORS.primary : COLORS.text }}>
+                        <Text style={{ fontSize: 14, fontWeight: isToday || isSelected ? "700" : "400", color: isSelected ? "#fff" : !inMonth ? COLORS.textMuted + "66" : isToday ? COLORS.primary : COLORS.text }}>
                           {d.getDate()}
                         </Text>
                       </View>
@@ -455,6 +462,7 @@ function CalendarView({
           <SelectedDayEvents />
           <View style={{ height: 80 }} />
         </ScrollView>
+        </>
       )}
 
       {/* Day view — hourly timeline */}
@@ -491,7 +499,9 @@ export default function MemberBookingsScreen() {
   const router = useRouter()
   const { openBookingId } = useLocalSearchParams<{ openBookingId?: string }>()
   const COLORS = useColors()
+  const { isDark } = useTheme()
   const [tab, setTab] = useState<"list" | "calendar">("list")
+  const tToggle = useTourTarget("member-bookings")
   const [upcoming, setUpcoming] = useState<Booking[]>([])
   const [past, setPast] = useState<Booking[]>([])
   const [cancelled, setCancelled] = useState<Booking[]>([])
@@ -556,7 +566,7 @@ export default function MemberBookingsScreen() {
   if (loading) {
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.background }} edges={["top"]}>
-        <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}><ActivityIndicator size="large" color={COLORS.primary} /></View>
+        <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}><CdpLoader /></View>
       </SafeAreaView>
     )
   }
@@ -584,20 +594,21 @@ export default function MemberBookingsScreen() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.background }} edges={["top"]}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: SPACING.md, paddingTop: SPACING.md, paddingBottom: SPACING.sm }}>
-        <Text style={{ fontSize: 26, fontWeight: "700", color: COLORS.text, fontFamily: "Anton_400Regular", textTransform: "uppercase", letterSpacing: 0.5 }}>My Bookings</Text>
+        <Text style={{ fontSize: 26, color: COLORS.text, fontFamily: "Sora_700Bold" }}>My Bookings</Text>
         <TouchableOpacity style={{ flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: COLORS.primary, paddingHorizontal: 14, paddingVertical: 8, borderRadius: RADIUS.full }} onPress={() => router.push("/member/book" as any)} activeOpacity={0.7}>
           <Plus size={16} color="#fff" />
           <Text style={{ fontSize: 13, fontWeight: "700", color: "#fff" }}>New Booking</Text>
         </TouchableOpacity>
       </View>
 
-      <View style={{ flexDirection: "row", marginHorizontal: SPACING.md, marginBottom: SPACING.sm, borderRadius: RADIUS.sm, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.surface, overflow: "hidden" }}>
-        {([["list", "List", List], ["calendar", "Calendar", CalendarDays]] as const).map(([value, label, Icon]) => (
-          <TouchableOpacity key={value} style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 9, backgroundColor: tab === value ? COLORS.primary : "transparent" }} onPress={() => setTab(value)} activeOpacity={0.8}>
-            <Icon size={15} color={tab === value ? "#fff" : COLORS.textMuted} />
-            <Text style={{ fontSize: 13, fontWeight: "600", color: tab === value ? "#fff" : COLORS.textMuted }}>{label}</Text>
-          </TouchableOpacity>
-        ))}
+      <View ref={tToggle} collapsable={false} style={{ marginHorizontal: SPACING.md, marginBottom: SPACING.sm }}>
+        <SegmentedControl
+          values={["List", "Calendar"]}
+          selectedIndex={tab === "list" ? 0 : 1}
+          appearance={isDark ? "dark" : "light"}
+          onChange={(e) => setTab(e.nativeEvent.selectedSegmentIndex === 0 ? "list" : "calendar")}
+          style={{ height: 32 }}
+        />
       </View>
 
       {error ? (
@@ -614,18 +625,21 @@ export default function MemberBookingsScreen() {
           <Text style={{ fontSize: 13, color: COLORS.textMuted, textAlign: "center" }}>Your sessions will appear here once booked.</Text>
         </View>
       ) : (
-        <FlatList
+        <>
+        <PullRefreshBrand refreshing={refreshing} />
+        <FlatList contentInsetAdjustmentBehavior="automatic"
           data={allItems}
           keyExtractor={(item, i) => item.type === "item" ? item.booking.id : `header-${i}`}
           contentContainerStyle={{ paddingHorizontal: SPACING.md, paddingBottom: SPACING.xl }}
           showsVerticalScrollIndicator={false}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.primary} />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={pullTint(COLORS.primary)} colors={[COLORS.primary]} />}
           ItemSeparatorComponent={() => <View style={{ height: SPACING.sm }} />}
           renderItem={({ item }) => {
             if (item.type === "header") return <SectionHeader title={item.title} count={item.count} expanded={item.expanded} onToggle={item.onToggle} />
             return <BookingCard booking={item.booking} onPress={item.tappable ? () => setSelectedBooking(item.booking) : undefined} />
           }}
         />
+        </>
       )}
 
       <BookingDetailModal

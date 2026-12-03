@@ -1,16 +1,20 @@
+import { PullRefreshBrand, pullTint } from "@/components/CdpLoader"
+import { CdpLoader } from "@/components/CdpLoader"
 import { useEffect, useState, useCallback, useRef } from "react"
 import { API_BASE } from "@/lib/config"
 import {
   View, Text, StyleSheet, ScrollView, RefreshControl,
-  TouchableOpacity, ActivityIndicator,
+  TouchableOpacity,
 } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 import { useRouter, useFocusEffect } from "expo-router"
-import { Ticket, Package, CalendarClock, ChevronRight, CalendarPlus } from "lucide-react-native"
+import { Ticket, Package, ChevronRight, CalendarPlus } from "lucide-react-native"
 import { authClient, useSession } from "@/lib/auth-client"
 import { SPACING, RADIUS } from "@/constants/theme"
 import { useColors } from "@/lib/theme-context"
 import { BookingDetailModal, formatDate, formatTime, type Booking } from "@/components/BookingDetailModal"
+import { length } from "@/components/PortalOverview"
+import { fallbackUtcMs } from "@/lib/time-utils"
 
 
 type MemberPlan = {
@@ -27,83 +31,76 @@ function planDisplayStatus(plan: MemberPlan): string {
   return plan.status
 }
 
-function CreditsCard({ plans, credits }: { plans: MemberPlan[]; credits: number }) {
+function CreditsCard({ plans, credits, onUse }: { plans: MemberPlan[]; credits: number; onUse: (planId?: string) => void }) {
   const COLORS = useColors()
   const styles = makeStyles(COLORS)
   const activePlans = plans.filter((p) => planDisplayStatus(p) === "Active")
   const historyPlans = plans.filter((p) => planDisplayStatus(p) !== "Active")
-  const hasHistory = historyPlans.length > 0
   const isEmpty = credits === 0 && plans.length === 0
   const [view, setView] = useState<"active" | "history">("active")
   // Switch to history only if there are no active plans and history exists
   useEffect(() => {
     if (activePlans.length === 0 && historyPlans.length > 0) setView("history")
-    else if (activePlans.length > 0) setView("active")
+    else setView("active")
   }, [activePlans.length, historyPlans.length])
   const shownPlans = view === "active" ? activePlans : historyPlans
 
   return (
     <View style={[styles.card, { gap: SPACING.sm }]}>
       <View style={styles.cardHeaderRow}>
-        <View style={styles.cardHeaderLeft}>
-          <Ticket size={16} color={COLORS.accent} />
-          <Text style={styles.cardHeaderTitle}>Session credits</Text>
-        </View>
-        {hasHistory && (
-          <View style={styles.toggle}>
+        <Text style={styles.sectionTitle}>Session credits</Text>
+        <View style={styles.toggle}>
             <TouchableOpacity style={[styles.toggleBtn, view === "active" && styles.toggleBtnActive]} onPress={() => setView("active")} activeOpacity={0.7}>
               <Text style={[styles.toggleText, view === "active" && styles.toggleTextActive]}>Active</Text>
             </TouchableOpacity>
             <TouchableOpacity style={[styles.toggleBtn, view === "history" && styles.toggleBtnActive]} onPress={() => setView("history")} activeOpacity={0.7}>
               <Text style={[styles.toggleText, view === "history" && styles.toggleTextActive]}>History</Text>
             </TouchableOpacity>
-          </View>
-        )}
-      </View>
-      {isEmpty ? (
-        <Text style={styles.emptyText}>Purchase a package to start booking.</Text>
-      ) : shownPlans.length === 0 && view === "active" && credits > 0 ? (
-        <View style={styles.planItem}>
-          <View style={styles.planRow}>
-            <Package size={13} color={COLORS.accent} style={{ marginTop: 1 }} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.planName}>Session credits<Text style={styles.planCredits}>{"  "}{credits} {credits === 1 ? "credit" : "credits"} remaining</Text></Text>
-            </View>
-            <View style={[styles.planBadge, { backgroundColor: COLORS.greenLight }]}>
-              <Text style={[styles.planBadgeText, { color: COLORS.green }]}>Active</Text>
-            </View>
-          </View>
         </View>
-      ) : shownPlans.length === 0 ? (
-        <Text style={styles.emptyText}>{view === "active" ? "No active credits." : "No used credits yet."}</Text>
+      </View>
+      {isEmpty && view === "active" ? (
+        <Text style={styles.emptyText}>Purchase a package to start booking.</Text>
+      ) : shownPlans.length === 0 && !(view === "active" && credits > 0) ? (
+        <Text style={styles.emptyText}>{view === "active" ? "No active credits." : "No past credits yet."}</Text>
       ) : (
-        shownPlans.map((plan) => {
-          const status = planDisplayStatus(plan)
-          const isActive = status === "Active"
-          const displayCount = !isActive ? plan.sessions : plan.sessions === 1 ? 1 : Math.max(0, credits)
-          const expiryDate = plan.expiresAt ? new Date(plan.expiresAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : null
-          const statusBg = isActive ? COLORS.greenLight : COLORS.amberLight
-          const statusFg = isActive ? COLORS.green : COLORS.amber
-          return (
-            <View key={plan.id} style={styles.planItem}>
-              <View style={styles.planRow}>
-                <Package size={13} color={COLORS.accent} style={{ marginTop: 1 }} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.planName}>
-                    {plan.planName}
-                    {isActive && <Text style={styles.planCredits}>{"  "}{displayCount} {displayCount === 1 ? "credit" : "credits"} remaining</Text>}
-                  </Text>
-                  {expiryDate && <Text style={styles.planExpiry}>Expires {expiryDate}</Text>}
-                </View>
-                <View style={[styles.planBadge, { backgroundColor: statusBg }]}>
-                  <Text style={[styles.planBadgeText, { color: statusFg }]}>{status}</Text>
-                </View>
-              </View>
-            </View>
-          )
-        })
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} decelerationRate="fast" snapToInterval={CREDIT_TILE_W + SPACING.sm} snapToAlignment="start" style={styles.creditScroll} contentContainerStyle={styles.creditRow}>
+          {shownPlans.length === 0 ? (
+            <CreditTile name="Session credits" count={credits} status="Active" single={false} onPress={() => onUse()} />
+          ) : shownPlans.map((plan) => {
+            const status = planDisplayStatus(plan)
+            const isActive = status === "Active"
+            const count = !isActive ? null : plan.sessions === 1 ? 1 : Math.max(0, credits)
+            const expiry = plan.expiresAt ? new Date(plan.expiresAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : null
+            return <CreditTile key={plan.id} name={plan.planName} count={count} status={status} expiry={expiry} single={plan.sessions === 1} onPress={isActive ? () => onUse(plan.id) : undefined} />
+          })}
+        </ScrollView>
       )}
     </View>
+  )
+}
+
+const CREDIT_TILE_W = 140
+
+// Singles are colored by session length; packs get their own color. Mid tones read in light and dark mode.
+const SINGLE_COLORS: Record<string, string> = { "30": "#0891b2", "45": "#8b5cf6", "60": "#ec4899", "90": "#ea580c" }
+const PACK_COLOR = "#059669"
+
+function CreditTile({ name, count, status, expiry, single, onPress }: { name: string; count: number | null; status: string; expiry?: string | null; single: boolean; onPress?: () => void }) {
+  const COLORS = useColors()
+  const styles = makeStyles(COLORS)
+  const tint = single ? SINGLE_COLORS[name.match(/30|45|60|90/)?.[0] ?? "60"] : PACK_COLOR
+  const Icon = single ? Ticket : Package
+  return (
+    <TouchableOpacity style={[styles.creditTile, { borderColor: tint, backgroundColor: `${tint}1f` }]} onPress={onPress} disabled={!onPress} activeOpacity={0.7}
+      accessibilityRole={onPress ? "button" : undefined} accessibilityHint={onPress ? "Books a session with this credit" : undefined}>
+      <View style={styles.creditTop}>
+        <Icon size={20} color={tint} />
+        {status !== "Active" && <Text style={styles.creditStatus}>{status}</Text>}
+      </View>
+      <Text style={[styles.creditName, { color: tint }]} numberOfLines={2}>{name}</Text>
+      {count !== null && <Text style={styles.creditCount}>{count} {count === 1 ? "credit" : "credits"} left</Text>}
+      {expiry ? <Text style={styles.creditExpiry}>Expires {expiry}</Text> : null}
+    </TouchableOpacity>
   )
 }
 
@@ -141,6 +138,55 @@ function BookingCard({ booking, dimmed, onPress }: { booking: Booking; dimmed?: 
     return <TouchableOpacity onPress={onPress} activeOpacity={0.7}>{content}</TouchableOpacity>
   }
   return content
+}
+
+/** Same layout as the PrepMaster dashboard's Upcoming card: one line per session, grouped by day. */
+function UpcomingCard({ bookings, onOpen }: { bookings: Booking[]; onOpen: (b: Booking) => void }) {
+  const COLORS = useColors()
+  const styles = makeStyles(COLORS)
+  const startMs = (b: Booking) => (b.utcDatetime ? new Date(b.utcDatetime).getTime() : b.date ? fallbackUtcMs(b.date, b.time || "12:00 AM") : 0)
+  // Days are the viewer's local days.
+  const groups = new Map<string, Booking[]>()
+  for (const b of [...bookings].sort((x, y) => startMs(x) - startMs(y))) {
+    const k = new Date(startMs(b)).toDateString()
+    groups.set(k, [...(groups.get(k) ?? []), b])
+  }
+  const dotColor = (b: Booking) => {
+    const s = b.status.toLowerCase()
+    return s === "confirmed" ? COLORS.primary : s === "pending" ? COLORS.amber : COLORS.textMuted
+  }
+
+  return (
+    <View style={[styles.card, { gap: SPACING.sm }]}>
+      <Text style={styles.sectionTitle}>Upcoming</Text>
+      {bookings.length === 0 ? <Text style={styles.upEmpty}>No sessions coming up. Book a PrepMaster to get started.</Text> : null}
+      {Array.from(groups.entries()).map(([k, items]) => (
+        <View key={k}>
+          <Text style={styles.upDay}>{new Date(k).toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })}</Text>
+          {items.map((b) => {
+            const time = b.time ? formatTime(b.time, b.utcDatetime) : ""
+            const mins = length(b.sessionType ?? undefined) ?? fmtSessionType(b.sessionType)
+            return (
+              <TouchableOpacity key={b.id} style={styles.upRow} onPress={() => onOpen(b)} activeOpacity={0.7}
+                accessibilityLabel={`${b.prepMasterName || "PrepMaster"}, ${time}, ${mins}, ${b.status}`}>
+                <Text style={styles.upTime}>{time}</Text>
+                <Text style={styles.upName} numberOfLines={1}>{b.prepMasterName || "PrepMaster"}</Text>
+                {mins ? <View style={styles.upPill}><Text style={styles.upPillText}>{mins}</Text></View> : null}
+                <View style={[styles.statusDot, { backgroundColor: dotColor(b) }]} />
+                <ChevronRight size={16} color={COLORS.textMuted} />
+              </TouchableOpacity>
+            )
+          })}
+        </View>
+      ))}
+      <View style={styles.upLegend}>
+        <View style={[styles.statusDot, { backgroundColor: COLORS.primary }]} />
+        <Text style={[styles.upLegendText, { marginRight: 6 }]}>Confirmed</Text>
+        <View style={[styles.statusDot, { backgroundColor: COLORS.amber }]} />
+        <Text style={styles.upLegendText}>Pending</Text>
+      </View>
+    </View>
+  )
 }
 
 export default function MemberHomeScreen() {
@@ -210,7 +256,7 @@ export default function MemberHomeScreen() {
   if (loading) {
     return (
       <SafeAreaView style={styles.safe} edges={["top"]}>
-        <View style={styles.center}><ActivityIndicator size="large" color={COLORS.primary} /></View>
+        <View style={styles.center}><CdpLoader /></View>
       </SafeAreaView>
     )
   }
@@ -223,35 +269,21 @@ export default function MemberHomeScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.primary} />}>
+      <PullRefreshBrand refreshing={refreshing} />
+      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={pullTint(COLORS.primary)} colors={[COLORS.primary]} />}>
         <View style={styles.header}>
-          <Text style={styles.greeting}>{isParentView ? `Welcome to ${firstName}'s account!` : `Welcome, ${firstName}!`}</Text>
-          <Text style={styles.greetingSub}>{isParentView ? `Here's ${firstName}'s training overview.` : "Here's your training overview."}</Text>
+          <TouchableOpacity style={styles.bookBtn} onPress={() => router.push("/member/book" as any)} activeOpacity={0.8} accessibilityLabel="Book a session">
+            <CalendarPlus size={15} color="#fff" />
+            <Text style={styles.bookBtnText}>Book</Text>
+          </TouchableOpacity>
+          <View style={{ gap: 4 }}>
+              <Text style={styles.greeting}>{isParentView ? `Welcome to ${firstName}'s account!` : `Welcome, ${firstName}!`}</Text>
+              <Text style={styles.greetingSub}>{isParentView ? `Here's ${firstName}'s training overview.` : "Here's your training overview."}</Text>
+          </View>
         </View>
         {error ? <View style={styles.errorBox}><Text style={styles.errorText}>{error}</Text></View> : null}
-        <CreditsCard plans={plans} credits={credits} />
-        <TouchableOpacity style={styles.bookCta} onPress={() => router.push("/member/book" as any)} activeOpacity={0.7}>
-          <View style={styles.bookCtaLeft}>
-            <CalendarPlus size={18} color={COLORS.accent} />
-            <View>
-              <Text style={styles.bookCtaTitle}>Ready to train?</Text>
-              <Text style={styles.bookCtaSub}>Browse PrepMasters and book your next session.</Text>
-            </View>
-          </View>
-          <View style={styles.bookCtaBtn}><Text style={styles.bookCtaBtnText}>Book</Text></View>
-        </TouchableOpacity>
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Upcoming sessions</Text>
-          {upcoming.length === 0 ? (
-            <View style={styles.emptyCard}>
-              <CalendarClock size={32} color={COLORS.textMuted} />
-              <Text style={styles.emptyTitle}>No upcoming sessions</Text>
-              <Text style={styles.emptySub}>Book a private session with a PrepMaster to get started.</Text>
-            </View>
-          ) : upcoming.map((b) => (
-            <BookingCard key={b.id} booking={b} onPress={() => setSelectedBooking(b)} />
-          ))}
-        </View>
+        <CreditsCard plans={plans} credits={credits} onUse={(planId) => router.push((planId ? `/member/book?planId=${encodeURIComponent(planId)}` : "/member/book") as any)} />
+        <UpcomingCard bookings={upcoming} onOpen={setSelectedBooking} />
         {past.length > 0 && (
           <View style={styles.section}>
             <View style={styles.sectionRow}>
@@ -290,34 +322,29 @@ function makeStyles(COLORS: ReturnType<typeof useColors>) {
     safe: { flex: 1, backgroundColor: COLORS.background },
     center: { flex: 1, justifyContent: "center", alignItems: "center" },
     scroll: { padding: SPACING.md, gap: SPACING.md, paddingBottom: SPACING.xl },
-    header: { gap: 4 },
-    greeting: { fontSize: 26, fontWeight: "700", color: COLORS.text, fontFamily: "Anton_400Regular", letterSpacing: 0.3 },
+    header: { gap: SPACING.sm },
+    bookBtn: { alignSelf: "flex-end", flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: COLORS.primary, paddingHorizontal: 16, paddingVertical: 8, borderRadius: RADIUS.full },
+    bookBtnText: { fontSize: 13, fontWeight: "700", color: "#fff" },
+    creditScroll: { marginHorizontal: -SPACING.md },
+    creditRow: { paddingHorizontal: SPACING.md, gap: SPACING.sm },
+    creditTile: { width: 140, gap: 4, borderRadius: RADIUS.sm, borderWidth: 1, padding: 12 },
+    creditTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+    creditCount: { fontSize: 13, fontWeight: "600", color: COLORS.text },
+    creditExpiry: { fontSize: 11, color: COLORS.textMuted },
+    creditStatus: { fontSize: 11, fontWeight: "700", color: COLORS.textMuted },
+    creditName: { fontSize: 18, fontFamily: "Sora_700Bold" },
+    greeting: { fontSize: 26, color: COLORS.text, fontFamily: "Sora_700Bold" },
     greetingSub: { fontSize: 14, color: COLORS.textMuted },
     errorBox: { backgroundColor: COLORS.redLight, borderRadius: RADIUS.sm, padding: SPACING.sm },
     errorText: { fontSize: 13, color: COLORS.red },
     card: { backgroundColor: COLORS.surface, borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.border, padding: SPACING.md, gap: SPACING.sm },
     cardHeaderRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-    cardHeaderLeft: { flexDirection: "row", alignItems: "center", gap: 6 },
-    cardHeaderTitle: { fontSize: 15, fontWeight: "700", color: COLORS.text },
     toggle: { flexDirection: "row", backgroundColor: COLORS.grayLight, borderRadius: RADIUS.sm, borderWidth: 1, borderColor: COLORS.border, padding: 3 },
     toggleBtn: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: RADIUS.sm - 2 },
     toggleBtnActive: { backgroundColor: COLORS.background, shadowColor: "#000", shadowOpacity: 0.06, shadowRadius: 2, shadowOffset: { width: 0, height: 1 } },
     toggleText: { fontSize: 13, fontWeight: "600", color: COLORS.textMuted },
     toggleTextActive: { color: COLORS.text },
     emptyText: { fontSize: 14, color: COLORS.textMuted },
-    planItem: { borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.sm, padding: SPACING.md, backgroundColor: COLORS.background },
-    planRow: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
-    planName: { fontSize: 15, fontWeight: "600", color: COLORS.text, flex: 1 },
-    planCredits: { fontSize: 14, fontWeight: "400", color: COLORS.textMuted },
-    planExpiry: { fontSize: 12, color: COLORS.textMuted, marginTop: 3 },
-    planBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: RADIUS.full },
-    planBadgeText: { fontSize: 12, fontWeight: "600" },
-    bookCta: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: COLORS.surface, borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.border, padding: SPACING.md, gap: SPACING.sm },
-    bookCtaLeft: { flexDirection: "row", alignItems: "center", gap: SPACING.sm, flex: 1 },
-    bookCtaTitle: { fontSize: 14, fontWeight: "600", color: COLORS.text },
-    bookCtaSub: { fontSize: 12, color: COLORS.textMuted, marginTop: 1 },
-    bookCtaBtn: { backgroundColor: COLORS.primary, paddingHorizontal: 16, paddingVertical: 8, borderRadius: RADIUS.full },
-    bookCtaBtnText: { fontSize: 13, fontWeight: "700", color: "#fff" },
     section: { gap: SPACING.sm },
     sectionRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
     sectionTitle: { fontSize: 17, fontWeight: "700", color: COLORS.text, fontFamily: "Sora_600SemiBold" },
@@ -333,5 +360,14 @@ function makeStyles(COLORS: ReturnType<typeof useColors>) {
     statusBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: RADIUS.full },
     statusText: { fontSize: 11, fontWeight: "600", textTransform: "capitalize" },
     statusDot: { width: 8, height: 8, borderRadius: 4 },
+    upEmpty: { fontSize: 13, color: COLORS.textMuted, paddingVertical: 6 },
+    upDay: { fontSize: 12, fontWeight: "700", color: COLORS.textSecondary, paddingTop: 6 },
+    upRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: COLORS.border },
+    upTime: { width: 94, fontSize: 12, color: COLORS.textSecondary },
+    upName: { flex: 1, fontSize: 15, fontWeight: "600", color: COLORS.text },
+    upPill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: RADIUS.full, backgroundColor: COLORS.background, borderWidth: 1, borderColor: COLORS.border },
+    upPillText: { fontSize: 11, fontWeight: "700", color: COLORS.textSecondary },
+    upLegend: { flexDirection: "row", alignItems: "center", gap: 6, paddingTop: 4 },
+    upLegendText: { fontSize: 11, color: COLORS.textMuted },
   })
 }
