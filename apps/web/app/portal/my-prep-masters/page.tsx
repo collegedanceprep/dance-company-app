@@ -80,7 +80,6 @@ export default async function MyPrepMastersPage() {
       isAdmin={false}
       allRDs={[]}
       initialRdName={worker!.name}
-      canDeactivate
     />
   )
 }

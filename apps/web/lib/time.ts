@@ -22,6 +22,15 @@ function parse12Hour(slot: string): { hours: number; minutes: number } {
  * in the source timezone, then formatting in the target timezone.
  */
 export function slotToLocalTime(slot: string, dateIso: string, companyTz = COMPANY_TIMEZONE): string {
+  return slotToInstant(slot, dateIso, companyTz).toLocaleTimeString("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  })
+}
+
+/** The actual moment of a slot ("9:00 AM" on "2026-06-25") as read in `companyTz`. */
+export function slotToInstant(slot: string, dateIso: string, companyTz = COMPANY_TIMEZONE): Date {
   const { hours, minutes } = parse12Hour(slot)
   const pad = (n: number) => String(n).padStart(2, "0")
 
@@ -37,13 +46,7 @@ export function slotToLocalTime(slot: string, dateIso: string, companyTz = COMPA
   const companyOffset = utcMs - companyReading.getTime()
   const localOffset = utcMs - localReading.getTime()
 
-  const converted = new Date(utcMs + companyOffset - localOffset)
-
-  return converted.toLocaleTimeString("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-  })
+  return new Date(utcMs + companyOffset - localOffset)
 }
 
 /** Returns true if the user's browser timezone differs from the company timezone. */
@@ -54,6 +57,13 @@ export function userIsInDifferentTimezone(companyTz = COMPANY_TIMEZONE): boolean
   } catch {
     return false
   }
+}
+
+/** Short zone name ("EST", "MST") on a given day. Omit `timeZone` for the viewer's own zone. */
+export function timezoneAbbrOn(date: Date, timeZone?: string): string {
+  const at = Number.isNaN(date.getTime()) ? new Date() : date
+  return new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "short" })
+    .formatToParts(at).find((p) => p.type === "timeZoneName")?.value ?? ""
 }
 
 /** Short timezone abbreviation for the user's browser, e.g. "EST", "PST". */

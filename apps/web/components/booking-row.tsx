@@ -115,7 +115,7 @@ export function BookingRow({ booking, availability, prepMasterTimezone }: Props)
     <Card className={isPending ? "border-amber-400/60 bg-amber-500/5" : ""}>
       <CardContent className="flex flex-col gap-3 py-4">
         {/* Main row */}
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4">
             <div className="flex size-12 flex-col items-center justify-center rounded-lg bg-secondary text-center">
               <span className="text-xs font-medium text-muted-foreground">
@@ -153,7 +153,7 @@ export function BookingRow({ booking, availability, prepMasterTimezone }: Props)
             )}
             {canCancel && mode === "idle" && (
               <Button size="sm" variant="ghost" onClick={() => setMode("confirm-cancel")}
-                className="text-destructive hover:text-destructive">
+                className="text-destructive hover:text-destructive" aria-label="Cancel booking">
                 <X className="size-4" />
               </Button>
             )}

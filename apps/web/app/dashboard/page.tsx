@@ -13,7 +13,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { CalendarPlus, CalendarClock, AlertTriangle } from "lucide-react"
 import { AirtableSetupNotice } from "@/components/airtable-setup-notice"
 import { CreditsCard } from "@/components/credits-card"
-import { GoogleCalendarButton } from "@/components/google-calendar-button"
 import { MemberTabView } from "@/components/member-tab-view"
 import { getSessionUserWithRole } from "@/lib/roles"
 import { isCalendarConnected } from "@/lib/google-calendar"
@@ -142,7 +141,7 @@ export default async function DashboardPage() {
   if (isParent && !hasLinkedChild) {
     return (
       <div className="flex flex-col gap-8">
-        <Greeting name={displayName} isParent={isParent} />
+        <Greeting name={displayName} isParent={isParent} hasLinkedChild={false} />
         <NoChildLinkedNotice parentEmail={user?.email ?? ""} />
       </div>
     )
@@ -150,10 +149,7 @@ export default async function DashboardPage() {
 
   return (
     <div className="flex flex-col gap-8">
-      <div className="flex items-start justify-between gap-4 flex-wrap">
-        <Greeting name={displayName} isParent={isParent} />
-        <GoogleCalendarButton connected={calendarConnected} />
-      </div>
+      <Greeting name={displayName} isParent={isParent} />
 
       {error ? (
         <Card className="border-destructive/40">
@@ -172,7 +168,7 @@ export default async function DashboardPage() {
       <div className="grid gap-4 sm:grid-cols-2">
         <CreditsCard plans={plans} credits={credits} />
 
-        <Card className="flex flex-col justify-between">
+        <Card className="flex flex-col">
           <CardHeader className="pb-2">
             <CardTitle className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
               <CalendarPlus className="size-4 text-primary" />
@@ -208,14 +204,14 @@ function Greeting({ name, isParent, hasLinkedChild = true }: { name: string; isP
   return (
     <div>
       <h1 className="font-heading text-3xl font-bold tracking-tight">
-        {isParent && hasLinkedChild ? `${name}'s account` : `Welcome, ${name}.`}
+        {isParent && hasLinkedChild ? <>Welcome to <span className="shimmer-text">{name}&apos;s</span> account!</> : <>Welcome, <span className="shimmer-text">{name}</span>!</>}
       </h1>
       <p className="mt-1 text-muted-foreground">
         {isParent
           ? hasLinkedChild
-            ? `You're viewing ${name}'s sessions and credits as a parent.`
+            ? `Here's ${name}'s training overview.`
             : "You're signed in as a parent."
-          : "Here's what's happening with your training."}
+          : "Here's your training overview."}
       </p>
     </div>
   )

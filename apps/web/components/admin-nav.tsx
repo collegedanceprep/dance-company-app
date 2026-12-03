@@ -1,43 +1,36 @@
 "use client"
 
-import { useRouter, useSearchParams } from "next/navigation"
+import { usePathname, useSearchParams } from "next/navigation"
+import { CalendarPlus, CircleCheck, Inbox, LayoutGrid, Star, Users } from "lucide-react"
+import { SidebarShell, type ShellUser } from "@/components/app-sidebar"
 
 const TABS = [
-  { id: "overview", label: "Overview" },
-  { id: "members", label: "Members" },
-  { id: "prep-masters", label: "PrepMasters" },
-  { id: "book", label: "Book Session" },
-  { id: "approvals", label: "Approvals" },
+  { id: "overview", label: "Overview", icon: LayoutGrid },
+  { id: "members", label: "Members", icon: Users },
+  { id: "prep-masters", label: "PrepMasters", icon: Star },
+  { id: "book", label: "Book Session", icon: CalendarPlus },
+  { id: "approvals", label: "Approvals", icon: CircleCheck },
 ] as const
 
-type TabId = (typeof TABS)[number]["id"]
-
-export function AdminNav() {
-  const router = useRouter()
+export function AdminShell({ children, ...shell }: ShellUser & { children: React.ReactNode }) {
+  const pathname = usePathname()
   const searchParams = useSearchParams()
-  const active = (searchParams.get("tab") as TabId) ?? "overview"
+  const active = searchParams.get("tab") ?? "overview"
 
-  function switchTab(id: TabId) {
-    const params = new URLSearchParams(searchParams.toString())
-    params.set("tab", id)
-    router.replace(`?${params.toString()}`, { scroll: false })
-  }
+  const items = TABS.map((tab) => {
+    const onAdminPage = pathname === "/admin"
+    const params = new URLSearchParams(onAdminPage ? searchParams.toString() : "")
+    params.set("tab", tab.id)
+    return {
+      href: `/admin?${params.toString()}`,
+      label: tab.label,
+      icon: tab.icon,
+      active: onAdminPage && active === tab.id,
+      inPlace: onAdminPage,
+    }
+  })
 
-  return (
-    <nav className="flex items-center gap-0.5 border-b overflow-x-auto scrollbar-none">
-      {TABS.map((tab) => (
-        <button
-          key={tab.id}
-          onClick={() => switchTab(tab.id)}
-          className={`shrink-0 border-b-2 px-3 py-2.5 text-sm font-medium transition-colors whitespace-nowrap ${
-            active === tab.id
-              ? "border-primary text-foreground"
-              : "border-transparent text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          {tab.label}
-        </button>
-      ))}
-    </nav>
-  )
+  const inbox = { href: "/admin/inbox", label: "Inbox", icon: Inbox, active: pathname === "/admin/inbox" }
+
+  return <SidebarShell {...shell} items={[...items, inbox]}>{children}</SidebarShell>
 }

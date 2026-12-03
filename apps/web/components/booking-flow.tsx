@@ -1,23 +1,24 @@
 "use client"
 
-import { useMemo, useState, useTransition } from "react"
+import { useEffect, useMemo, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { createBooking } from "@/app/actions/booking"
 import { slotsForDate, type DayAvailability } from "@/lib/availability"
 import { planDisplayStatus } from "@/lib/plan-utils"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 import { Check, ChevronLeft, ChevronRight, Loader2, Package, Ticket } from "lucide-react"
-import { slotToLocalTime, localTimezoneAbbr, userIsInDifferentTimezone, COMPANY_TIMEZONE } from "@/lib/time"
+import { slotToLocalTime, slotToInstant, localTimezoneAbbr, COMPANY_TIMEZONE } from "@/lib/time"
 import type { MemberPlan } from "@/lib/airtable"
 
 type CreditOption = { plan: MemberPlan }
 
+// Same colors as the home credit tiles and the app.
+const SINGLE_COLORS: Record<string, string> = { "30": "#0891b2", "45": "#8b5cf6", "60": "#ec4899", "90": "#ea580c" }
+const PACK_COLOR = "#059669"
 
 function toIso(d: Date) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
@@ -48,6 +49,7 @@ export function BookingFlow({
   bookedSlots,
   credits,
   plans,
+  initialPlanId,
 }: {
   prepMasterId: string
   prepMasterName: string
@@ -56,17 +58,24 @@ export function BookingFlow({
   bookedSlots: Record<string, string[]>
   credits: number
   plans: MemberPlan[]
+  initialPlanId?: string
 }) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
 
   const today = useMemo(() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d }, [])
-  const tzAbbr = typeof window !== "undefined" && userIsInDifferentTimezone(prepMasterTimezone) ? localTimezoneAbbr() : ""
+  // Dates and time zone come from the viewer's device, so render them only after mount.
+  const [mounted, setMounted] = useState(false)
+  useEffect(() => setMounted(true), [])
+  const tzAbbr = mounted ? localTimezoneAbbr() : ""
   const [weekOffset, setWeekOffset] = useState(0)
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
   const [selectedTime, setSelectedTime] = useState<string | null>(null)
   const [notes, setNotes] = useState("")
-  const [selectedOption, setSelectedOption] = useState<CreditOption | null>(null)
+  const [selectedOption, setSelectedOption] = useState<CreditOption | null>(() => {
+    const plan = plans.find((p) => p.id === initialPlanId && planDisplayStatus(p) === "Active")
+    return plan ? { plan } : null
+  })
   const [selectedDuration, setSelectedDuration] = useState<"private-30" | "private-45" | "private-60" | "private-90" | null>(null)
 
   const DURATIONS: { value: "private-30" | "private-45" | "private-60" | "private-90"; label: string }[] = [
@@ -112,11 +121,12 @@ export function BookingFlow({
     return weekDays.map((d) => {
       const iso = toIso(d)
       const isPast = d < today
-      const slots = isPast ? [] : slotsForDate(iso, week)
+      // Drop times that have already started (compared as real moments, so any time zone works).
+      const slots = isPast ? [] : slotsForDate(iso, week).filter((slot) => slotToInstant(slot, iso, prepMasterTimezone).getTime() > Date.now())
       const taken = new Set(bookedSlots[iso] ?? [])
       return { date: d, iso, slots, taken, isPast }
     })
-  }, [weekDays, week, bookedSlots, today])
+  }, [weekDays, week, bookedSlots, today, prepMasterTimezone])
 
   const canGoBack = weekOffset > 0
 
@@ -141,9 +151,21 @@ export function BookingFlow({
 
   const canSubmit = selectedDate && selectedTime && activeDuration && (effectiveOption || noStructuredCredits) && !isPending
 
-  function selectSlot(iso: string, slot: string) {
+  function selectDate(iso: string) {
+    if (iso !== selectedDate) setSelectedTime(null)
     setSelectedDate(iso)
-    setSelectedTime(slot)
+  }
+
+  const selectedDay = weekSlots.find((d) => d.iso === selectedDate)
+  const openSlots = selectedDay?.slots.filter((slot) => !selectedDay.taken.has(slot)) ?? []
+  const dateLabel = selectedDate
+    ? new Date(`${selectedDate}T00:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })
+    : ""
+
+  function changeWeek(delta: number) {
+    setWeekOffset((w) => w + delta)
+    setSelectedDate(null)
+    setSelectedTime(null)
   }
 
   function handleConfirm() {
@@ -193,36 +215,33 @@ export function BookingFlow({
             <StepBadge n={1} done={!!effectiveOption} />
             <h2 className="font-heading text-lg font-bold tracking-tight">Choose your credit</h2>
           </div>
-          <div className="flex flex-col gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {creditOptions.map((opt) => {
               const active = effectiveOption?.plan.id === opt.plan.id
-              const expiryDate = opt.plan.expiresAt
+              const single = opt.plan.sessions === 1
+              const color = single ? SINGLE_COLORS[opt.plan.planName.match(/30|45|60|90/)?.[0] ?? "60"] : PACK_COLOR
+              const Icon = single ? Ticket : Package
+              const count = single ? 1 : Math.max(0, credits)
+              const expiry = opt.plan.expiresAt
                 ? new Date(opt.plan.expiresAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
                 : null
-              const displayCount = opt.plan.sessions === 1
-                ? 1
-                : Math.max(0, credits)
               return (
                 <button
                   key={opt.plan.id}
                   type="button"
-                  onClick={() => setSelectedOption(opt)}
-                  className={cn(
-                    "flex items-center justify-between gap-3 rounded-lg border px-4 py-3 text-left text-sm transition-colors",
-                    active ? "border-primary bg-primary/5" : "bg-card hover:border-primary/50",
-                  )}
+                  aria-pressed={active}
+                  // Tap again to unselect.
+                  onClick={() => setSelectedOption(active ? null : opt)}
+                  className={cn("flex flex-col gap-0.5 rounded-xl border-2 p-3 text-left transition-colors", !active && "border-border bg-card text-muted-foreground hover:border-muted-foreground/50")}
+                  style={active ? { borderColor: color, backgroundColor: `${color}33` } : undefined}
                 >
-                  <span className="flex items-center gap-2.5">
-                    <Package className={cn("size-4 shrink-0", active ? "text-primary" : "text-muted-foreground")} />
-                    <span>
-                      <span className="font-medium">{opt.plan.planName}</span>
-                      <span className="ml-2 text-xs text-muted-foreground">
-                        {displayCount} {displayCount === 1 ? "credit" : "credits"} remaining
-                        {expiryDate && ` · Expires ${expiryDate}`}
-                      </span>
-                    </span>
+                  <span className="flex h-4 items-center justify-between" style={active ? { color } : undefined}>
+                    <Icon className="size-4" />
+                    {active && <Check className="size-4" strokeWidth={3} />}
                   </span>
-                  {active && <Check className="size-4 shrink-0 text-primary" />}
+                  <span className="truncate font-heading text-sm font-bold leading-6" style={active ? { color } : undefined} title={opt.plan.planName}>{opt.plan.planName}</span>
+                  <span className={cn("text-xs font-semibold", active && "text-foreground")}>{count} {count === 1 ? "credit" : "credits"} left</span>
+                  {expiry && <span className="text-[11px] text-muted-foreground">Expires {expiry}</span>}
                 </button>
               )
             })}
@@ -250,127 +269,86 @@ export function BookingFlow({
         </div>
       )}
 
-      {/* Week calendar — full-bleed on mobile to match app layout */}
       <section className="flex flex-col gap-3">
         <div className="flex items-center gap-2">
           <StepBadge n={1 + stepOffset} done={!!(selectedDate && selectedTime)} />
-          <h2 className="font-heading text-lg font-bold tracking-tight">
-            Pick a date &amp; time
-            {tzAbbr && <span className="ml-2 text-sm font-normal text-muted-foreground">{tzAbbr}</span>}
-          </h2>
+          <h2 className="font-heading text-lg font-bold tracking-tight">Pick a date &amp; time</h2>
         </div>
 
-        {/* Week nav */}
-        <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => setWeekOffset((w) => w - 1)}
-            disabled={!canGoBack}
-            className="grid size-8 place-items-center rounded-md border bg-card transition-colors hover:border-primary/50 disabled:pointer-events-none disabled:opacity-30"
-            aria-label="Previous week"
-          >
-            <ChevronLeft className="size-4" />
-          </button>
-          <span className="text-sm font-medium text-muted-foreground">{weekLabel}</span>
-          <button
-            type="button"
-            onClick={() => setWeekOffset((w) => w + 1)}
-            className="grid size-8 place-items-center rounded-md border bg-card transition-colors hover:border-primary/50"
-            aria-label="Next week"
-          >
-            <ChevronRight className="size-4" />
-          </button>
-        </div>
+        <div className="flex flex-col gap-3 rounded-xl border bg-card p-3 sm:p-4">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => changeWeek(-1)}
+              disabled={!canGoBack}
+              className="grid size-8 place-items-center rounded-full border transition-colors hover:bg-muted disabled:pointer-events-none disabled:opacity-30"
+              aria-label="Previous week"
+            >
+              <ChevronLeft className="size-4" />
+            </button>
+            <span className="text-sm font-semibold">{mounted ? weekLabel : ""}</span>
+            <button
+              type="button"
+              onClick={() => changeWeek(1)}
+              className="grid size-8 place-items-center rounded-full border transition-colors hover:bg-muted"
+              aria-label="Next week"
+            >
+              <ChevronRight className="size-4" />
+            </button>
+          </div>
 
-        {/* Calendar grid — negative margin so it goes full-bleed on mobile */}
-        {/* Single scroll container so header and slots share the same grid — no scrollbar misalignment */}
-        <div className="-mx-5 sm:mx-0 overflow-hidden rounded-none sm:rounded-xl border-y sm:border bg-card">
-          <div className="h-[52vh] overflow-y-scroll overscroll-contain">
-            <div className="grid grid-cols-7">
-              {/* Sticky day headers rendered as first row inside the same grid */}
-              {weekSlots.map(({ date, iso, isPast, slots }) => {
-                const isSelected = selectedDate === iso
-                const hasSlots = slots.length > 0
-                const isToday = toIso(date) === toIso(today)
-                return (
-                  <div
-                    key={`hdr-${iso}`}
-                    className={cn(
-                      "sticky top-0 z-10 flex flex-col items-center py-2.5 border-r border-b last:border-r-0 select-none bg-card/95 backdrop-blur-sm",
-                      isPast || !hasSlots ? "opacity-35" : "",
-                      isSelected ? "bg-primary/10" : "",
-                    )}
-                  >
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      {date.toLocaleDateString("en-US", { weekday: "short" })}
-                    </span>
-                    <span
-                      className={cn(
-                        "mt-0.5 flex size-7 items-center justify-center rounded-full font-heading text-sm font-bold leading-none",
-                        isToday && !isSelected ? "ring-1 ring-primary text-primary" : "",
-                        isSelected ? "bg-primary text-primary-foreground" : "text-foreground",
-                      )}
-                    >
-                      {date.getDate()}
-                    </span>
-                  </div>
-                )
-              })}
-            </div>
+          <div className="grid min-h-[68px] grid-cols-7 gap-1 sm:gap-2">
+            {mounted && weekSlots.map(({ date, iso, slots, taken, isPast }) => {
+              const isSelected = selectedDate === iso
+              const available = !isPast && slots.some((slot) => !taken.has(slot))
+              return (
+                <button
+                  key={iso}
+                  type="button"
+                  disabled={!available}
+                  aria-pressed={isSelected}
+                  aria-label={date.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}
+                  onClick={() => selectDate(iso)}
+                  className={cn(
+                    "flex flex-col items-center gap-1 rounded-xl border py-2 transition-colors",
+                    isSelected ? "border-primary bg-primary text-primary-foreground" : available ? "hover:border-primary" : "border-transparent text-muted-foreground opacity-40",
+                  )}
+                >
+                  <span className="text-[11px] font-semibold uppercase">{date.toLocaleDateString("en-US", { weekday: "short" })}</span>
+                  <span className="font-heading text-base font-bold leading-none">{date.getDate()}</span>
+                  <span className={cn("size-1 rounded-full", available && !isSelected ? "bg-primary" : "bg-transparent")} />
+                </button>
+              )
+            })}
+          </div>
 
-            {/* Slot rows — separate grid that shares the same container width */}
-            <div className="grid grid-cols-7">
-              {weekSlots.map(({ date, iso, slots, taken, isPast }) => {
-                const isColSelected = selectedDate === iso
-                const hasSlots = slots.length > 0
-                return (
-                  <div
-                    key={iso}
-                    className={cn(
-                      "flex flex-col border-r last:border-r-0",
-                      isPast || !hasSlots ? "opacity-35 pointer-events-none" : "",
-                      isColSelected ? "bg-primary/5" : "",
-                    )}
-                  >
-                    {slots.length === 0 ? (
-                      <div className="flex flex-1 items-start justify-center pt-6 text-[11px] text-muted-foreground">—</div>
-                    ) : (
-                      slots.map((slot) => {
-                        const isTaken = taken.has(slot)
-                        const isSlotSelected = isColSelected && selectedTime === slot
-                        const displaySlot = slotToLocalTime(slot, iso, prepMasterTimezone)
-                        // Split "7:00 AM" → ["7:00", "AM"]
-                        const [timePart, ampm] = displaySlot.split(" ")
-                        return (
-                          <button
-                            key={slot}
-                            type="button"
-                            disabled={isTaken || isPast}
-                            onClick={() => selectSlot(iso, slot)}
-                            className={cn(
-                              "flex flex-col items-center justify-center py-2.5 text-center transition-colors border-b last:border-b-0 touch-manipulation",
-                              "disabled:cursor-not-allowed",
-                              isSlotSelected
-                                ? "bg-primary text-primary-foreground"
-                                : isTaken
-                                ? "opacity-30 cursor-not-allowed"
-                                : "hover:bg-primary/10 active:bg-primary/20",
-                            )}
-                          >
-                            <span className={cn("text-[11px] font-semibold leading-none", isSlotSelected ? "text-primary-foreground" : "text-foreground")}>
-                              {timePart}
-                            </span>
-                            <span className={cn("text-[10px] leading-none mt-0.5", isSlotSelected ? "text-primary-foreground/80" : "text-muted-foreground")}>
-                              {ampm}
-                            </span>
-                          </button>
-                        )
-                      })
-                    )}
-                  </div>
-                )
-              })}
-            </div>
+          <div className="border-t pt-3">
+            {!selectedDate ? (
+              <p className="py-4 text-center text-sm text-muted-foreground">Select a date to see available times.</p>
+            ) : openSlots.length === 0 ? (
+              <p className="py-4 text-center text-sm text-muted-foreground">No available times this day.</p>
+            ) : (
+              <>
+                <p className="text-sm font-semibold">{dateLabel}</p>
+                <p className="mb-3 text-xs text-muted-foreground">Times shown in your local time zone ({tzAbbr}).</p>
+                <div className="grid max-h-64 grid-cols-3 gap-2 overflow-y-auto sm:grid-cols-5">
+                  {openSlots.map((slot) => {
+                    const isSelected = selectedTime === slot
+                    return (
+                      <button
+                        key={slot}
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() => setSelectedTime(slot)}
+                        className={cn("rounded-lg border py-2 text-sm font-semibold transition-colors", isSelected ? "border-primary bg-primary text-primary-foreground" : "hover:border-primary")}
+                      >
+                        {slotToLocalTime(slot, selectedDate, prepMasterTimezone)}
+                      </button>
+                    )
+                  })}
+                </div>
+              </>
+            )}
           </div>
         </div>
       </section>
@@ -394,11 +372,11 @@ export function BookingFlow({
                 disabled={isDisabled}
                 className={cn(
                   "flex flex-1 flex-col items-center rounded-lg border px-3 py-3 text-sm transition-colors",
-                  isSelected ? "border-primary bg-primary/5" : "bg-card hover:border-primary/50",
+                  isSelected ? "border-accent-foreground bg-accent" : "bg-card hover:border-accent-foreground/50",
                   isDisabled && "opacity-25 cursor-not-allowed pointer-events-none hover:border-border",
                 )}
               >
-                <span className={cn("font-bold text-base", isSelected ? "text-primary" : isDisabled ? "line-through text-muted-foreground" : "text-foreground")}>{d.label}</span>
+                <span className={cn("font-bold text-base", isSelected ? "text-accent-foreground" : isDisabled ? "line-through text-muted-foreground" : "text-foreground")}>{d.label}</span>
               </button>
             )
           })}
@@ -426,31 +404,25 @@ export function BookingFlow({
         </div>
       </section>
 
-      {/* Sticky confirm bar */}
-      <Card className="sticky bottom-4">
-        <CardContent className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="text-sm">
-            {selectedDate && selectedTime ? (
-              <p className="font-medium">
-                {new Date(`${selectedDate}T00:00:00`).toLocaleDateString("en-US", {
-                  weekday: "long",
-                  month: "long",
-                  day: "numeric",
-                })}{" "}
-                · {selectedTime}
+      <div className="sticky bottom-3 z-10 flex items-center justify-between gap-3 rounded-xl border bg-popover p-3 shadow-lg sm:bottom-4 sm:p-4">
+        <div className="min-w-0 text-xs sm:text-sm">
+          {selectedDate && selectedTime ? (
+            <>
+              <p className="font-semibold">
+                {dateLabel} · {slotToLocalTime(selectedTime, selectedDate, prepMasterTimezone)} {tzAbbr}
                 {activeDuration && ` · ${DURATIONS.find((d) => d.value === activeDuration)?.label}`}
               </p>
-            ) : (
-              <p className="text-muted-foreground">Select a date, time, and session length to continue.</p>
-            )}
-            <p className="text-muted-foreground">with {prepMasterName}</p>
-          </div>
-          <Button size="lg" disabled={!canSubmit} onClick={handleConfirm} className="sm:w-auto">
-            {isPending ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
-            Confirm booking
-          </Button>
-        </CardContent>
-      </Card>
+              <p className="text-muted-foreground">with {prepMasterName}</p>
+            </>
+          ) : (
+            <p className="text-muted-foreground">Select a date, time, and length to continue.</p>
+          )}
+        </div>
+        <Button size="lg" disabled={!canSubmit} onClick={handleConfirm} className="shrink-0">
+          {isPending ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
+          Confirm<span className="hidden sm:inline"> booking</span>
+        </Button>
+      </div>
     </div>
   )
 }

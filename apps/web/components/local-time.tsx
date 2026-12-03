@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { localTimezoneAbbr } from "@/lib/time"
+import { timezoneAbbrOn, COMPANY_TIMEZONE } from "@/lib/time"
 
 /**
  * Renders a booking time in the viewer's local timezone.
@@ -27,11 +27,11 @@ export function LocalTime({
         const d = new Date(utcDatetime)
         const formatted = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true })
         setLocalSlot(formatted)
-        // Show tz abbreviation always when we have a real UTC source
-        setAbbr(localTimezoneAbbr())
+        setAbbr(timezoneAbbrOn(d))
       } else {
-        // Legacy fallback: raw slot string, no conversion (better than wrong conversion)
+        // No UTC value: the stored time is in company time, so label it as such rather than convert it.
         setLocalSlot(slot)
+        setAbbr(timezoneAbbrOn(new Date(`${dateIso}T12:00:00`), COMPANY_TIMEZONE))
       }
     } catch {
       setLocalSlot(slot)

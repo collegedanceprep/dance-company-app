@@ -134,7 +134,7 @@ export function ParentSignUpForm({ email }: { email: string }) {
 
       <p className="text-center text-xs text-muted-foreground">
         Already have an account?{" "}
-        <a href="/" className="text-primary underline-offset-4 hover:underline">
+        <a href="/sign-in" className="text-primary underline-offset-4 hover:underline">
           Sign in instead
         </a>
       </p>

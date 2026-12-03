@@ -1,20 +1,17 @@
 import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
-import { Geist, Geist_Mono, Sora } from 'next/font/google'
+import { Anton, Geist_Mono, Open_Sans } from 'next/font/google'
 import { VersionBadge } from '@/components/version-badge'
 import { TimezoneSync } from '@/components/timezone-sync'
 import './globals.css'
 
-const geistSans = Geist({ variable: '--font-geist-sans', subsets: ['latin'] })
+// Same faces as collegedanceprep.com: Anton headlines, Open Sans text.
+const openSans = Open_Sans({ variable: '--font-open-sans', subsets: ['latin'] })
 const geistMono = Geist_Mono({
   variable: '--font-geist-mono',
   subsets: ['latin'],
 })
-const sora = Sora({
-  variable: '--font-sora',
-  subsets: ['latin'],
-  weight: ['200', '300', '400', '500', '600', '700'],
-})
+const anton = Anton({ variable: '--font-anton', subsets: ['latin'], weight: '400' })
 
 export const metadata: Metadata = {
   title: 'College Dance Prep — Book Private Sessions',
@@ -59,7 +56,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} ${sora.variable} bg-background`}
+      className={`${openSans.variable} ${geistMono.variable} ${anton.variable} bg-background`}
     >
       <body className="font-sans antialiased">
         {children}

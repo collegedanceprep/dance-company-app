@@ -12,8 +12,9 @@
 }
 
 @theme inline {
-  --font-heading: var(--font-sora), var(--font-sans);
-  --font-sans: var(--font-geist-sans), 'Geist Fallback';
+  --font-heading: var(--font-open-sans), system-ui, sans-serif;
+  --font-display: var(--font-anton), Impact, sans-serif;
+  --font-sans: var(--font-open-sans), system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), 'Geist Mono Fallback';
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
@@ -192,12 +193,60 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground;
+    /* No fill here, so the page glows behind it show; html carries the background. */
+    @apply text-foreground;
   }
   html {
-    @apply font-sans;
+    @apply bg-background font-sans;
   }
 }
+
+/* ---- Branding shared with collegedanceprep.com ---- */
+
+/* Page titles: Anton, uppercase. */
+@layer base {
+  h1 {
+    /* !important so older utility classes on headings don't override the brand face. */
+    font-family: var(--font-display) !important;
+    font-weight: 400 !important;
+    text-transform: uppercase;
+    letter-spacing: 0.01em !important;
+    line-height: 1.05;
+  }
+}
+
+/* Soft pink and cyan glows fixed behind every page. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(40rem 40rem at 105% -5%, rgb(13 196 224 / var(--glow-page-cyan)), transparent 70%),
+    radial-gradient(40rem 40rem at -10% 45%, rgb(242 24 144 / var(--glow-page-pink)), transparent 70%);
+}
+:root { --glow-page-pink: 0.08; --glow-page-cyan: 0.08; }
+.dark { --glow-page-pink: 0.17; --glow-page-cyan: 0.11; }
+@media (prefers-color-scheme: dark) { :root:not(.light) { --glow-page-pink: 0.17; --glow-page-cyan: 0.11; } }
+
+/* The site's animated pink-to-cyan headline text. */
+.shimmer-text {
+  padding: 0.12em 0.08em;
+  margin: -0.12em -0.08em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  background: linear-gradient(90deg, #f21890, #0dc4e0, #faafd8, #f21890) repeat-x;
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation: shimmer 6s linear infinite;
+}
+@keyframes shimmer { to { background-position: 200% center; } }
+/* Clipped-text animation draws a box on iOS Safari, so keep it still on touch devices. */
+@media (prefers-reduced-motion: reduce), (hover: none) { .shimmer-text { animation: none; } }
 
 /* Ambient glow for signed-out pages */
 .cdp-glow { position: absolute; width: 90vmax; height: 90vmax; border-radius: 9999px; will-change: transform; }
@@ -209,3 +258,40 @@
 @keyframes cdp-drift-a { to { transform: translate(25vw, 8vh); } }
 @keyframes cdp-drift-b { to { transform: translate(-20vw, -10vh); } }
 @media (prefers-reduced-motion: reduce) { .cdp-glow { animation: none; } }
+
+/* Slow drifting pink-to-cyan wash behind the sidebar and phone menu */
+.sidebar-gradient {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--primary) 24%, transparent),
+    color-mix(in srgb, #8b5cf6 14%, transparent) 25%,
+    color-mix(in srgb, var(--chart-2) 22%, transparent) 50%,
+    color-mix(in srgb, #8b5cf6 14%, transparent) 75%,
+    color-mix(in srgb, var(--primary) 24%, transparent)
+  );
+  background-size: 100% 300%;
+  animation: sidebar-drift 14s linear infinite;
+}
+/* One full tile per loop, so it never jumps */
+@keyframes sidebar-drift { from { background-position: 0 0%; } to { background-position: 0 150%; } }
+@media (prefers-reduced-motion: reduce) { .sidebar-gradient { animation: none; } }
+
+/* Glassy "liquid" CDP lettering in the sidebar, with a highlight that slowly sweeps across.
+   White on the dark sidebar; pink on the light one, where white would disappear. */
+.liquid-logo > span:first-child {
+  --liquid-base: light-dark(var(--primary), #d9d4e6);
+  --liquid-shine: light-dark(#ff8fcb, #ffffff);
+  background: linear-gradient(115deg, var(--liquid-shine) 0%, var(--liquid-base) 22%, var(--liquid-shine) 42%, #ffffff 50%, var(--liquid-base) 68%, var(--liquid-shine) 100%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 1px 0 rgb(255 255 255 / 0.25)) drop-shadow(0 3px 6px rgb(0 0 0 / 0.35));
+  animation: liquid-sheen 7s linear infinite;
+}
+@keyframes liquid-sheen { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .liquid-logo > span:first-child { animation: none; } }

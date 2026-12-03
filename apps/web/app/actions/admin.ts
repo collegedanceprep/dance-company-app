@@ -22,8 +22,6 @@ import {
   createMemberPlan,
   getActivePlanForUser,
   setPlanStatus,
-  getPrepMasterByEmail,
-  getWorkerById,
   TABLES,
   appBase,
   type ClientFields,
@@ -276,33 +274,14 @@ export async function deletePrepMaster(
   }
 }
 
-/**
- * Allows an admin to act on any PrepMaster, or a Regional Director to act
- * only on PrepMasters who report to them ({Reports to} === their own Full
- * Name in the Workers table). Used for deactivate/reactivate, which admins
- * explicitly want RDs to be able to do without full admin access.
- */
-async function assertAdminOrOwningRD(workerId: string): Promise<string> {
-  const session = await auth.api.getSession({ headers: await headers() })
-  if (!session?.user) throw new Error("Unauthorized")
-  const email = session.user.email
-  if (isAdminEmail(email)) return email
-
-  const caller = await getPrepMasterByEmail(email)
-  if (!caller || caller.workerRole !== "Regional Director") throw new Error("Unauthorized")
-
-  const target = await getWorkerById(workerId)
-  if (!target || target.reportsTo !== caller.name) throw new Error("Unauthorized")
-  return email
-}
-
 export async function setPrepMasterActive(
   workerId: string,
   workerEmail: string,
   active: boolean,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
-    await assertAdminOrOwningRD(workerId)
+    // Admins only: Regional Directors can view their team but not deactivate anyone.
+    await assertAdmin()
     await adminUpdateWorker(workerId, { active })
     // Deactivating revokes access immediately — kill any live session for
     // this person rather than just blocking their next login. Historical

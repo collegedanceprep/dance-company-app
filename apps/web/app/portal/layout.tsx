@@ -1,8 +1,6 @@
 import type { ReactNode } from "react"
 import { redirect } from "next/navigation"
-import Link from "next/link"
-import { StaffHeader } from "@/components/staff-header"
-import { PortalNav } from "@/components/portal-nav"
+import { PortalShell } from "@/components/portal-nav"
 import { Toaster } from "@/components/ui/sonner"
 import {
   getSessionUserWithRole,
@@ -13,7 +11,7 @@ import {
   isApproverEmail,
 } from "@/lib/roles"
 import { getPrepMasterByEmail, isAirtableConfigured } from "@/lib/airtable"
-import { ShieldCheck } from "lucide-react"
+import { getUnreadCount } from "@/app/actions/notifications"
 
 export default async function PortalLayout({ children }: { children: ReactNode }) {
   const user = await getSessionUserWithRole()
@@ -37,32 +35,28 @@ export default async function PortalLayout({ children }: { children: ReactNode }
     showMyPrepMasters = worker?.workerRole === "Regional Director"
   }
 
+  const navAccess = {
+    isRD: showMyPrepMasters,
+    isOps: isAdmin || isOps,
+    isScheduler: isAdmin || isScheduler,
+    isApprover,
+    opsOnly: !isAdmin && user.role !== "prep_master",
+  }
+  const unreadCount = await getUnreadCount(user.id)
+
   return (
-    <div className="min-h-screen">
-      <StaffHeader
+    <>
+      <PortalShell
+        unreadCount={unreadCount}
+        access={navAccess}
         user={{ name: user.name, email: user.email, image: user.image }}
-        roleLabel={isAdmin ? "Admin" : user.role === "prep_master" ? "PrepMaster" : isScheduler ? "Scheduler" : "Ops"}
+        roleLabel={isAdmin || user.role === "prep_master" ? undefined : isScheduler ? "Scheduler" : "Ops"}
         homeHref="/portal"
         isAdmin={isAdmin}
-      />
-      {isAdmin && (
-        <div className="bg-primary/10 border-b border-primary/20 px-5 py-2">
-          <div className="mx-auto max-w-5xl flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-sm text-primary font-medium">
-              <ShieldCheck className="size-4" />
-              Previewing as PrepMaster
-            </div>
-            <Link href="/admin" className="text-xs text-primary underline underline-offset-2 hover:no-underline">
-              Back to Admin
-            </Link>
-          </div>
-        </div>
-      )}
-      <div className="mx-auto max-w-5xl px-5 pt-4">
-        <PortalNav isRD={showMyPrepMasters} isOps={isAdmin || isOps} isScheduler={isAdmin || isScheduler} isApprover={isApprover} opsOnly={!isAdmin && user.role !== "prep_master"} />
-      </div>
-      <main className="mx-auto max-w-5xl px-5 py-8">{children}</main>
+      >
+        <main className="mx-auto max-w-5xl px-5 py-8">{children}</main>
+      </PortalShell>
       <Toaster position="top-center" />
-    </div>
+    </>
   )
 }

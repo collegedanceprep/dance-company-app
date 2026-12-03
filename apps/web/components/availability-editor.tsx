@@ -60,7 +60,7 @@ export function AvailabilityEditor({
             return (
               <div
                 key={day.dayOfWeek}
-                className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+                className="flex min-h-14 flex-col gap-2 px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="flex items-center gap-3">
                   <Switch
@@ -97,7 +97,7 @@ export function AvailabilityEditor({
                         onChange={(e) =>
                           updateDay(day.dayOfWeek, { startTime: e.target.value })
                         }
-                        className="w-32"
+                        className="w-32 font-medium"
                       />
                     </div>
                     <span className="text-muted-foreground">to</span>
@@ -131,7 +131,7 @@ export function AvailabilityEditor({
         </CardContent>
       </Card>
 
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">
           Dancers can book hourly sessions within these windows.
         </p>

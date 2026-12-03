@@ -7,12 +7,11 @@ import type { MemberPlan } from "@/lib/airtable"
 import { BookingRow } from "@/components/booking-row"
 import { CreditsCard } from "@/components/credits-card"
 import { CollapsibleSection } from "@/components/collapsible-section"
-import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet"
-import { ChevronLeft, ChevronRight, CalendarDays, List, CalendarClock } from "lucide-react"
+import { ChevronLeft, ChevronRight, CalendarDays, List } from "lucide-react"
 import { cn } from "@/lib/utils"
-import Link from "next/link"
+import { timezoneAbbrOn } from "@/lib/time"
 import { LocalTime } from "@/components/local-time"
 
 type CalEvent = {
@@ -70,7 +69,7 @@ function fmtEventTime(iso: string | null): string {
 
 function bookingStatusStyle(status: string) {
   const s = status.toLowerCase()
-  if (s === "pending") return { border: "border-amber-400", bg: "bg-amber-50 dark:bg-amber-900/20", text: "text-amber-700 dark:text-amber-300" }
+  if (s === "pending") return { border: "border-amber-400", bg: "bg-amber-400/15", text: "text-amber-600 dark:text-amber-300" }
   if (s === "confirmed") return { border: "border-primary", bg: "bg-primary/10", text: "text-primary" }
   return { border: "border-muted-foreground/40", bg: "bg-muted/30", text: "text-muted-foreground" }
 }
@@ -108,7 +107,7 @@ function DayTimeline({
       const hm = parseBookingHM(b.time)
       if (!hm) continue
       const top = (hm.hour - START_HOUR + hm.minute / 60) * HOUR_HEIGHT
-      res.push({ key: `b-${b.id}`, top, height: HOUR_HEIGHT, label: b.prepMasterName || "Session", sub: b.time, isCDP: true, booking: b, status: b.status })
+      res.push({ key: `b-${b.id}`, top, height: HOUR_HEIGHT, label: b.prepMasterName || "Session", sub: `${b.time} ${timezoneAbbrOn(new Date(`${b.date}T12:00:00`))}`, isCDP: true, booking: b, status: b.status })
     }
     for (const e of calEvents) {
       if (!e.start || e.allDay) continue
@@ -278,7 +277,7 @@ function MonthGrid({
     <div className="border border-border rounded-lg overflow-hidden">
       <div className="grid grid-cols-7 border-b border-border bg-muted/50">
         {DAY_LETTER.map((l, i) => (
-          <div key={i} className={cn("text-center text-[11px] font-semibold text-muted-foreground py-2", i < 6 && "border-r border-border")}>{l}</div>
+          <div key={i} className={cn("text-center text-[11px] font-semibold text-muted-foreground py-2", i < 6 && "border-r border-border")}><span className="sm:hidden">{l}</span><span className="hidden sm:inline">{DAY_ABBR[i]}</span></div>
         ))}
       </div>
       <div className="grid grid-cols-7">
@@ -288,14 +287,18 @@ function MonthGrid({
           const isSelected = iso === selectedDate
           const isToday = iso === todayIso
           const activeBookings = (bookingsByDate[iso] ?? []).filter(isActiveBooking)
-          const hasEvent = (eventsByDate[iso]?.length ?? 0) > 0
+          // Sessions first, then calendar events; at most three lines so squares stay readable.
+          const items = [
+            ...activeBookings.map((b) => ({ id: b.id, time: b.time, label: b.prepMasterName || "Session", style: bookingStatusStyle(b.status) })),
+            ...(eventsByDate[iso] ?? []).map((e) => ({ id: e.id, time: e.allDay ? "" : fmtEventTime(e.start), label: e.title, style: null })),
+          ]
           const col = i % 7
           const totalRows = cells.length / 7
           const row = Math.floor(i / 7)
           return (
             <button key={i} onClick={() => onSelectDay(iso)}
               className={cn(
-                "flex flex-col items-start p-1.5 min-h-[64px] transition-colors text-left",
+                "flex min-w-0 flex-col items-start p-1.5 min-h-[64px] sm:min-h-[112px] transition-colors text-left",
                 col < 6 && "border-r border-border",
                 row < totalRows - 1 && "border-b border-border",
                 isSelected ? "bg-primary/10 ring-inset ring-1 ring-primary" : isToday ? "bg-primary/5" : "hover:bg-muted/50",
@@ -306,26 +309,21 @@ function MonthGrid({
                 isSelected ? "bg-primary text-primary-foreground" :
                 isToday ? "bg-primary/20 text-primary font-bold" : ""
               )}>{d.getDate()}</span>
-              <div className="flex flex-col gap-0.5 w-full overflow-hidden">
-                {activeBookings.slice(0, 2).map((b) => {
-                  const style = bookingStatusStyle(b.status)
-                  return (
-                    <div key={b.id} className={cn("rounded-sm px-1 text-[9px] font-medium truncate border-l-2", style.border, style.bg, style.text)}>
-                      {b.prepMasterName || "Session"}
-                    </div>
-                  )
-                })}
-                {(eventsByDate[iso] ?? []).slice(0, 2).map((e) => (
-                  <div key={e.id} className="rounded-sm px-1 text-[9px] text-muted-foreground bg-muted/60 truncate border-l-2 border-muted-foreground/30">
-                    {e.title}
+              {/* Phones are too narrow for text, so they get a dot per item. */}
+              <div className="flex flex-wrap gap-1 sm:hidden">
+                {items.slice(0, 4).map((it) => (
+                  <span key={it.id} className={cn("size-1.5 rounded-full", !it.style ? "bg-muted-foreground/60" : it.style.border.includes("amber") ? "bg-amber-400" : "bg-primary")} />
+                ))}
+              </div>
+              <div className="hidden w-full flex-col gap-1 overflow-hidden sm:flex">
+                {items.slice(0, 3).map((it) => (
+                  <div key={it.id} title={`${it.time} ${it.label}`.trim()}
+                    className={cn("truncate rounded border-l-2 px-1.5 py-0.5 text-[11px] leading-4", it.style ? [it.style.border, it.style.bg, it.style.text, "font-medium"] : "border-muted-foreground/30 bg-muted/60 text-muted-foreground")}>
+                    {it.time && <span className="mr-1 font-semibold">{it.time.replace(":00", "").replace(/\s?([AP])M$/, (_, m) => m.toLowerCase())}</span>}
+                    {it.label}
                   </div>
                 ))}
-                {(eventsByDate[iso]?.length ?? 0) > 2 && (
-                  <p className="text-[9px] text-muted-foreground px-1">+{(eventsByDate[iso]?.length ?? 0) - 2} more</p>
-                )}
-                {activeBookings.length > 2 && (
-                  <p className="text-[9px] text-muted-foreground px-1">+{activeBookings.length - 2} more</p>
-                )}
+                {items.length > 3 && <p className="px-1 text-[11px] text-muted-foreground">+{items.length - 3} more</p>}
               </div>
             </button>
           )
@@ -336,6 +334,63 @@ function MonthGrid({
 }
 
 // ─── Main Component ───────────────────────────────────────────────────────────
+
+const SESSION_MINUTES: Record<string, string> = { "private-30": "30 min", "private-45": "45 min", "private-60": "60 min", "private-90": "90 min", "pack-hour": "60 min" }
+
+// Mirrors the app's Upcoming card (apps/mobile/app/member/(tabs)/index.tsx).
+function UpcomingList({ bookings, onOpen }: { bookings: Booking[]; onOpen: (b: Booking) => void }) {
+  // Days are the viewer's local days, which the server can't know, so switch over after mount.
+  const [mounted, setMounted] = useState(false)
+  useEffect(() => setMounted(true), [])
+
+  const startMs = (b: Booking) => {
+    if (b.utcDatetime) return new Date(b.utcDatetime).getTime()
+    const t = b.time ? parseBookingHM(b.time) : null
+    return new Date(`${b.date}T00:00:00`).getTime() + (t ? (t.hour * 60 + t.minute) * 60_000 : 0)
+  }
+  const groups = new Map<string, Booking[]>()
+  for (const b of [...bookings].sort((x, y) => startMs(x) - startMs(y))) {
+    const day = mounted && b.utcDatetime ? new Date(b.utcDatetime) : new Date(`${b.date}T00:00:00`)
+    const key = day.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })
+    groups.set(key, [...(groups.get(key) ?? []), b])
+  }
+
+  return (
+    <>
+      {bookings.length === 0 && (
+        <p className="text-sm text-muted-foreground">No sessions coming up. Book a PrepMaster to get started.</p>
+      )}
+      {[...groups].map(([day, items]) => (
+        <div key={day}>
+          <h3 className="mb-1 text-xs font-bold uppercase tracking-wide text-muted-foreground">{day}</h3>
+          <ul className="divide-y">
+            {items.map((b) => {
+              const mins = b.sessionType ? SESSION_MINUTES[b.sessionType] ?? b.sessionType : ""
+              const status = b.status.toLowerCase()
+              return (
+                <li key={b.id}>
+                  <button type="button" onClick={() => onOpen(b)} className="flex w-full items-center gap-3 rounded-md px-1 py-3 text-left text-sm transition-colors hover:bg-muted/50">
+                    <span className="w-28 shrink-0 whitespace-nowrap font-semibold">
+                      {b.time ? <LocalTime slot={b.time} dateIso={b.date} utcDatetime={b.utcDatetime} /> : ""}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate font-semibold">{b.prepMasterName || "PrepMaster"}</span>
+                    {mins && <span className="shrink-0 rounded-full border px-2 py-0.5 text-xs text-muted-foreground">{mins}</span>}
+                    <span title={b.status} aria-label={b.status} className={cn("size-2 shrink-0 rounded-full", status === "confirmed" ? "bg-primary" : status === "pending" ? "bg-amber-400" : "bg-muted-foreground")} />
+                    <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      ))}
+      <div className="flex items-center gap-4 text-xs text-muted-foreground">
+        <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-primary" /> Confirmed</span>
+        <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-amber-400" /> Pending</span>
+      </div>
+    </>
+  )
+}
 
 export function MemberTabView({
   upcoming, past, cancelled,
@@ -364,7 +419,6 @@ export function MemberTabView({
 
   // Only active (pending/confirmed) bookings shown on calendar
   const activeBookings = useMemo(() => [...upcoming, ...past].filter(isActiveBooking), [upcoming, past])
-  const pendingCount = upcoming.filter((b) => b.status.toLowerCase() === "pending").length
 
   useEffect(() => {
     if (tab !== "calendar" || !calendarConnected) return
@@ -378,15 +432,25 @@ export function MemberTabView({
       .finally(() => setCalLoading(false))
   }, [tab, calendarConnected, viewMonth])
 
+  // The calendar places sessions by day and hour, so move them into the viewer's time zone.
+  // (Only rendered after a click, so this never runs during server rendering.)
+  const calendarBookings = useMemo(() => activeBookings.map((b) => {
+    if (!b.utcDatetime) return b
+    const d = new Date(b.utcDatetime)
+    return { ...b, date: toIso(d), time: d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true }) }
+  }), [activeBookings])
+  // Open the stored booking, not the shifted copy, so rescheduling and cancelling see real values.
+  const openFromCalendar = (b: Booking) => setSheetBooking(activeBookings.find((x) => x.id === b.id) ?? b)
+
   const bookingsByDate = useMemo(() => {
     const map: Record<string, Booking[]> = {}
-    for (const b of activeBookings) {
+    for (const b of calendarBookings) {
       if (!b.date) continue
       if (!map[b.date]) map[b.date] = []
       map[b.date].push(b)
     }
     return map
-  }, [activeBookings])
+  }, [calendarBookings])
 
   const eventsByDate = useMemo(() => {
     const map: Record<string, CalEvent[]> = {}
@@ -434,85 +498,23 @@ export function MemberTabView({
 
   return (
     <>
-      {/* Tab bar */}
-      <div className="flex gap-0.5 border-b self-start w-fit">
-        <button onClick={() => setTab("list")}
-          className={cn("flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-medium transition-colors whitespace-nowrap",
-            tab === "list" ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
-          )}>
-          <List className="size-4" /> List
-        </button>
-        <button onClick={() => setTab("calendar")}
-          className={cn("flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-medium transition-colors whitespace-nowrap",
-            tab === "calendar" ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
-          )}>
-          <CalendarDays className="size-4" /> Calendar
-        </button>
-      </div>
-
-      {/* ── List tab ── */}
-      {tab === "list" && (
-        <>
-          <section className="flex flex-col gap-4">
-            <div className="flex items-center gap-2">
-              <h2 className="font-heading text-xl font-bold tracking-tight">Upcoming sessions</h2>
-              {pendingCount > 0 && (
-                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700 dark:bg-amber-900/30 dark:text-amber-400">
-                  {pendingCount} pending
-                </span>
-              )}
+      <Card>
+        <CardContent className="flex flex-col gap-4 p-4 sm:p-6">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-heading text-lg font-semibold">Upcoming</h2>
+            <div className="flex gap-0.5 rounded-lg border bg-muted p-0.5">
+              {([["list", "List", List], ["calendar", "Calendar", CalendarDays]] as const).map(([value, label, Icon]) => (
+                <button key={value} type="button" onClick={() => setTab(value)} aria-pressed={tab === value}
+                  className={cn("flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold transition-colors",
+                    tab === value ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
+                  <Icon className="size-3.5" /> {label}
+                </button>
+              ))}
             </div>
-            {upcoming.length === 0 ? (
-              <Card>
-                <CardContent className="flex flex-col items-center gap-3 py-12 text-center">
-                  <CalendarClock className="size-10 text-muted-foreground" />
-                  <p className="font-medium">No upcoming sessions yet</p>
-                  <p className="max-w-sm text-sm text-muted-foreground">
-                    When you book a private session with a PrepMaster, it will appear here.
-                  </p>
-                  <Button asChild variant="outline">
-                    <Link href="/dashboard/coaches">Find a PrepMaster</Link>
-                  </Button>
-                </CardContent>
-              </Card>
-            ) : (
-              <ul className="flex flex-col gap-3">
-                {upcoming.map((b) => (
-                  <li key={b.id}>
-                    <BookingRow booking={b} availability={availabilityMap[b.prepMasterName] ?? []} prepMasterTimezone={timezoneMap[b.prepMasterName] ?? null} />
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+          </div>
 
-          {past.length > 0 && (
-            <section className="flex flex-col gap-4">
-              <h2 className="font-heading text-xl font-bold tracking-tight text-muted-foreground">Past sessions</h2>
-              <ul className="flex flex-col gap-3 opacity-75">
-                {past.map((b) => (
-                  <li key={b.id}><BookingRow booking={b} availability={[]} /></li>
-                ))}
-              </ul>
-            </section>
-          )}
-
-          {cancelled.length > 0 && (
-            <CollapsibleSection title="Cancelled & declined" count={cancelled.length}>
-              <ul className="flex flex-col gap-3 opacity-60">
-                {cancelled.map((b) => (
-                  <li key={b.id}><BookingRow booking={b} availability={[]} /></li>
-                ))}
-              </ul>
-            </CollapsibleSection>
-          )}
-        </>
-      )}
-
-      {/* ── Calendar tab ── */}
-      {tab === "calendar" && (
-        <Card>
-          <CardContent className="p-4 sm:p-6">
+          {tab === "list" ? <UpcomingList bookings={upcoming} onOpen={setSheetBooking} /> : (
+            <div>
             {/* Controls */}
             <div className="flex items-center justify-between gap-3 mb-5 flex-wrap">
               <div className="flex rounded-md border border-border overflow-hidden text-sm">
@@ -539,13 +541,15 @@ export function MemberTabView({
               </div>
             </div>
 
+            <p className="mb-2 text-xs text-muted-foreground">Times shown in {timezoneAbbrOn(new Date(`${selectedDate}T12:00:00`))}</p>
+
             {/* Legend */}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mb-4 text-xs text-muted-foreground">
               <span className="flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-sm bg-primary/60 border-l-2 border-primary" /> Confirmed</span>
               <span className="flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-sm bg-amber-100 dark:bg-amber-900/30 border-l-2 border-amber-400" /> Pending</span>
               {calendarConnected
                 ? <span className="flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-sm bg-muted/60 border-l-2 border-muted-foreground/40" /> Google Calendar</span>
-                : <span className="italic">Connect Google Calendar above to see your other events</span>
+                : <span className="italic">Connect Google Calendar on your Profile page to see your other events</span>
               }
             </div>
 
@@ -559,8 +563,8 @@ export function MemberTabView({
 
             {view === "week" && (
               <WeekView
-                weekDates={weekDates} bookings={activeBookings} calEvents={calEvents}
-                todayIso={todayIso} onBookingClick={setSheetBooking}
+                weekDates={weekDates} bookings={calendarBookings} calEvents={calEvents}
+                todayIso={todayIso} onBookingClick={openFromCalendar}
               />
             )}
 
@@ -572,15 +576,41 @@ export function MemberTabView({
                   onSelect={setSelectedDate}
                 />
                 <DayTimeline
-                  dateIso={selectedDate} bookings={activeBookings} calEvents={calEvents}
-                  todayIso={todayIso} onBookingClick={setSheetBooking}
+                  dateIso={selectedDate} bookings={calendarBookings} calEvents={calEvents}
+                  todayIso={todayIso} onBookingClick={openFromCalendar}
                 />
               </div>
             )}
 
             {calLoading && <p className="text-xs text-muted-foreground mt-3 text-center">Loading calendar events…</p>}
-          </CardContent>
-        </Card>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {tab === "list" && (
+        <>
+          {past.length > 0 && (
+            <section className="flex flex-col gap-4">
+              <h2 className="font-heading text-xl font-bold tracking-tight text-muted-foreground">Past sessions</h2>
+              <ul className="flex flex-col gap-3 opacity-75">
+                {past.map((b) => (
+                  <li key={b.id}><BookingRow booking={b} availability={[]} /></li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {cancelled.length > 0 && (
+            <CollapsibleSection title="Cancelled & declined" count={cancelled.length}>
+              <ul className="flex flex-col gap-3 opacity-60">
+                {cancelled.map((b) => (
+                  <li key={b.id}><BookingRow booking={b} availability={[]} /></li>
+                ))}
+              </ul>
+            </CollapsibleSection>
+          )}
+        </>
       )}
 
       {/* Booking detail sheet */}
@@ -588,7 +618,7 @@ export function MemberTabView({
         <SheetContent className="w-full sm:max-w-lg overflow-y-auto">
           <SheetHeader><SheetTitle>Session details</SheetTitle></SheetHeader>
           {sheetBooking && (
-            <div className="mt-4">
+            <div className="px-4 pb-6">
               <BookingRow
                 booking={sheetBooking}
                 availability={availabilityMap[sheetBooking.prepMasterName] ?? []}

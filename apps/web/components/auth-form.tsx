@@ -11,9 +11,8 @@ import { Loader2, Eye, EyeOff } from "lucide-react"
 import { GoogleSignInButton } from "@/components/google-sign-in-button"
 import { AppleSignInButton } from "@/components/apple-sign-in-button"
 
-export function AuthForm({ initialError }: { initialError?: string }) {
+export function AuthForm({ mode, initialError }: { mode: "sign-in" | "sign-up"; initialError?: string }) {
   const router = useRouter()
-  const [mode, setMode] = useState<"sign-in" | "sign-up">("sign-up")
   const [name, setName] = useState("")
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
@@ -171,24 +170,16 @@ export function AuthForm({ initialError }: { initialError?: string }) {
         </div>
       </div>
 
-      <GoogleSignInButton callbackURL="/" className="w-full" />
-      <AppleSignInButton callbackURL="/" className="w-full" />
+      <div className="flex flex-col gap-2">
+        <GoogleSignInButton callbackURL="/" className="w-full" />
+        <AppleSignInButton callbackURL="/" className="w-full" />
+      </div>
 
       <p className="mt-4 text-sm text-muted-foreground">
         {isSignUp ? "Already have an account?" : "New to College Dance Prep?"}{" "}
-        <button
-          type="button"
-          onClick={() => {
-            setMode(isSignUp ? "sign-in" : "sign-up")
-            setError(null)
-            setConfirmPassword("")
-            setShowPassword(false)
-            setShowConfirmPassword(false)
-          }}
-          className="font-medium text-primary underline-offset-4 hover:underline"
-        >
+        <Link href={isSignUp ? "/sign-in" : "/"} className="font-medium text-primary underline-offset-4 hover:underline">
           {isSignUp ? "Sign in" : "Create an account"}
-        </button>
+        </Link>
       </p>
 
       {isSignUp && (

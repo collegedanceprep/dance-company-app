@@ -54,6 +54,16 @@ const COLORS: Record<string, UniversityColor> = {
   "Wisconsin":           { bg: "#C5050C", text: "#ffffff" },
   "WVU":                 { bg: "#002855", text: "#EAAA00" },
   "Wichita State":       { bg: "#000000", text: "#F2A900" },
+  "Cal Baptist": { bg: "#002554", text: "#A28D5B" },
+  "Cal Poly": { bg: "#154734", text: "#BD8B13" },
+  "FIU": { bg: "#081E3F", text: "#B6862C" },
+  "Illinois": { bg: "#13294B", text: "#FF5F05" },
+  "Missouri": { bg: "#000000", text: "#F1B82D" },
+  "Oklahoma State": { bg: "#FF7300", text: "#000000" },
+  "San Diego": { bg: "#002868", text: "#84BCE8" },
+  "Texas": { bg: "#BF5700", text: "#ffffff" },
+  "UNC": { bg: "#4B9CD3", text: "#ffffff" },
+  "KU": { bg: "#0051A5", text: "#E8000D" },
 }
 
 const FALLBACK: UniversityColor = { bg: "#6b7280", text: "#ffffff" }

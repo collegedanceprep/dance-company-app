@@ -48,6 +48,8 @@ const STATUS_TEXT_CLASS: Record<string, string> = {
   canceled: "text-destructive",
 }
 
+const COUNT_COLUMNS = ["pending", "confirmed", "completed", "canceled"] as const
+
 const STATUS_LABELS: Record<string, string> = {
   confirmed: "Confirmed",
   pending: "Pending",
@@ -279,15 +281,18 @@ export function MyPrepMastersView({
           <label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Regional Director
           </label>
-          <select
-            value={selectedRD}
-            onChange={(e) => changeRD(e.target.value)}
-            className="rounded-lg border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 max-w-xs"
-          >
-            {allRDs.map((rd) => (
-              <option key={rd} value={rd}>{rd}</option>
-            ))}
-          </select>
+          <div className="relative w-full max-w-xs">
+            <select
+              value={selectedRD}
+              onChange={(e) => changeRD(e.target.value)}
+              className="w-full appearance-none rounded-lg border bg-background py-2 pl-3 pr-10 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
+            >
+              {allRDs.map((rd) => (
+                <option key={rd} value={rd}>{rd}</option>
+              ))}
+            </select>
+            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          </div>
         </div>
       )}
 
@@ -618,8 +623,28 @@ export function MyPrepMastersView({
           </p>
         </div>
       ) : (
-        <div className="flex flex-col gap-2">
-          {visibleTeam.map(({ pm, bookings }) => {
+        <div className="flex flex-col gap-6">
+          {[
+            { key: "booked", title: null, entries: visibleTeam.filter((e) => e.bookings.length > 0) },
+            { key: "idle", title: "No bookings this month", entries: visibleTeam.filter((e) => e.bookings.length === 0) },
+          ].filter((group) => group.entries.length > 0).map((group) => (
+          <section key={group.key}>
+            {group.title && (
+              <h2 className="mb-2 text-sm font-semibold text-muted-foreground">
+                {group.title} ({group.entries.length})
+              </h2>
+            )}
+            <div className="divide-y overflow-hidden rounded-xl border bg-card">
+              {group.key === "booked" && (
+                <div className="hidden items-center gap-3 px-4 py-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground sm:flex">
+                  <span className="flex-1">PrepMaster</span>
+                  {COUNT_COLUMNS.map((status) => (
+                    <span key={status} className="w-20 text-center">{STATUS_LABELS[status]}</span>
+                  ))}
+                  <span className="w-4" />
+                </div>
+              )}
+          {group.entries.map(({ pm, bookings }) => {
             const isOpen = statusFilter !== "all" || openIds.has(pm.name)
             const counts = bookings.reduce(
               (a, b) => { a[b.status] = (a[b.status] ?? 0) + 1; return a },
@@ -627,16 +652,11 @@ export function MyPrepMastersView({
             )
 
             return (
-              <div
-                key={pm.name}
-                className={cn(
-                  "rounded-xl border bg-card overflow-hidden transition-colors",
-                  isOpen && "border-primary/60",
-                )}
-              >
+              <div key={pm.name} className={cn(isOpen && "bg-muted/20")}>
                 <button
                   onClick={() => togglePM(pm.name)}
-                  className="w-full flex items-center gap-3 px-4 py-3.5 text-left hover:bg-muted/40 transition-colors"
+                  aria-expanded={isOpen}
+                  className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-muted/40 transition-colors"
                 >
                   <div className="size-9 shrink-0 overflow-hidden rounded-full bg-primary/15 text-primary font-bold text-xs flex items-center justify-center">
                     {pm.photoUrl ? (
@@ -648,37 +668,35 @@ export function MyPrepMastersView({
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-semibold truncate">{pm.name}</p>
-                    {pm.university ? (() => {
-                      const { bg, text } = getUniversityColor(pm.university)
-                      return (
-                        <span
-                          className="mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold leading-none"
-                          style={{ backgroundColor: bg, color: text }}
-                        >
-                          {pm.university}
-                        </span>
-                      )
-                    })() : (
-                      <p className="text-xs text-muted-foreground">—</p>
+                    <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      {pm.university && (
+                        <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: getUniversityColor(pm.university).bg }} />
+                      )}
+                      <span className="truncate">{pm.university || "—"}</span>
+                    </p>
+                    {/* Phones: only the counts that aren't zero, under the name. */}
+                    {bookings.length > 0 && (
+                      <p className="mt-0.5 flex flex-wrap gap-x-2 text-xs font-medium sm:hidden">
+                        {COUNT_COLUMNS.filter((status) => counts[status]).map((status) => (
+                          <span key={status} className={STATUS_TEXT_CLASS[status]}>
+                            {counts[status]} {STATUS_LABELS[status].toLowerCase()}
+                          </span>
+                        ))}
+                      </p>
                     )}
                   </div>
-                  <div className="flex gap-1.5 shrink-0">
-                    {counts.pending > 0 && (
-                      <Badge {...STATUS_BADGE.pending}>{counts.pending} pending</Badge>
-                    )}
-                    {counts.confirmed > 0 && (
-                      <Badge {...STATUS_BADGE.confirmed}>{counts.confirmed} confirmed</Badge>
-                    )}
-                    {counts.completed > 0 && (
-                      <Badge {...STATUS_BADGE.completed}>{counts.completed} completed</Badge>
-                    )}
-                    {counts.canceled > 0 && (
-                      <Badge {...STATUS_BADGE.canceled}>{counts.canceled} canceled</Badge>
-                    )}
-                    {bookings.length === 0 && (
-                      <span className="text-xs text-muted-foreground">No bookings</span>
-                    )}
-                  </div>
+                  {group.key === "booked" && COUNT_COLUMNS.map((status) => (
+                    <span
+                      key={status}
+                      className={cn(
+                        "hidden w-20 shrink-0 text-center text-base font-bold tabular-nums sm:block",
+                        counts[status] ? STATUS_TEXT_CLASS[status] : "text-muted-foreground/40",
+                      )}
+                    >
+                      {counts[status] ?? "–"}
+                      <span className="sr-only"> {STATUS_LABELS[status].toLowerCase()}</span>
+                    </span>
+                  ))}
                   <ChevronDown
                     className={cn(
                       "size-4 shrink-0 text-muted-foreground transition-transform",
@@ -753,6 +771,9 @@ export function MyPrepMastersView({
               </div>
             )
           })}
+            </div>
+          </section>
+          ))}
         </div>
       )}
     </div>

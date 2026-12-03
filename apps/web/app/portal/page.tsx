@@ -7,7 +7,6 @@ import {
 import { getSessionUserWithRole, isOpsManagementEmail, isSchedulerEmail } from "@/lib/roles"
 import { isCalendarConnected } from "@/lib/google-calendar"
 import { AirtableSetupNotice } from "@/components/airtable-setup-notice"
-import { GoogleCalendarButton } from "@/components/google-calendar-button"
 import { PortalTabView } from "@/components/portal-tab-view"
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 
@@ -89,18 +88,11 @@ export default async function PortalPage() {
   const cancelled = bookings.filter((b) => statusLc(b).startsWith("cancelled"))
   const declined = bookings.filter((b) => statusLc(b) === "declined")
 
-  const pendingCount = upcoming.filter((b) => statusLc(b) === "pending").length
-
   return (
-    <div className="flex flex-col gap-8">
-      <div className="flex items-start justify-between gap-4 flex-wrap">
-        <div>
-          <h1 className="font-heading text-3xl font-bold tracking-tight">Welcome, {firstName}</h1>
-          <p className="mt-1 text-muted-foreground">
-            Here are your private sessions. Confirm or decline any pending requests.
-          </p>
-        </div>
-        <GoogleCalendarButton connected={calendarConnected} />
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
+      <div>
+        <h1 className="font-heading text-3xl font-bold tracking-tight">Welcome, <span className="shimmer-text">{firstName}</span>!</h1>
+        <p className="mt-1 text-muted-foreground">Manage your upcoming sessions.</p>
       </div>
 
       <PortalTabView
@@ -108,7 +100,6 @@ export default async function PortalPage() {
         completed={completed}
         cancelled={cancelled}
         declined={declined}
-        pendingCount={pendingCount}
         calendarConnected={calendarConnected}
       />
     </div>

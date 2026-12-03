@@ -4,7 +4,10 @@ import { AirtableSetupNotice } from "@/components/airtable-setup-notice"
 import { Card, CardContent } from "@/components/ui/card"
 import { AlertTriangle, Users } from "lucide-react"
 
-export default async function CoachesPage() {
+export default async function CoachesPage({ searchParams }: { searchParams: Promise<{ planId?: string }> }) {
+  // Set when the member clicked a specific credit on Home.
+  const { planId } = await searchParams
+
   if (!isAirtableConfigured()) {
     return (
       <div className="flex flex-col gap-6">
@@ -47,7 +50,7 @@ export default async function CoachesPage() {
           </CardContent>
         </Card>
       ) : (
-        <CoachBrowser coaches={coaches} />
+        <CoachBrowser coaches={coaches} planId={planId} />
       )}
     </div>
   )

@@ -2,59 +2,15 @@
 
 import { useState, useEffect, useMemo, useRef } from "react"
 import type { PrepMasterBooking } from "@/lib/airtable"
-import { AppointmentCard } from "@/components/appointment-card"
-import { PreviousSessionsPanel } from "@/components/previous-sessions-panel"
-import { Badge } from "@/components/ui/badge"
 import { Card, CardContent } from "@/components/ui/card"
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet"
-import { ChevronLeft, ChevronRight, CalendarDays, List, ChevronDown, ChevronUp } from "lucide-react"
+import { ChevronLeft, ChevronRight } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { LocalTime } from "@/components/local-time"
+import { Button } from "@/components/ui/button"
+import { useRouter } from "next/navigation"
+import { timezoneAbbrOn } from "@/lib/time"
+import { PortalAgenda, PortalHistory, PortalSummary, SessionSheet, type CalEvent } from "@/components/portal-overview"
 
-// Groups bookings by calendar date (ascending) with each day's sessions
-// sorted earliest-to-latest by real UTC time.
-function groupByDay(bookings: PrepMasterBooking[]): [string, PrepMasterBooking[]][] {
-  const byDate = new Map<string, PrepMasterBooking[]>()
-  for (const b of bookings) {
-    const key = b.date || "Unknown date"
-    if (!byDate.has(key)) byDate.set(key, [])
-    byDate.get(key)!.push(b)
-  }
-  const timeMs = (b: PrepMasterBooking) => b.utcDatetime ? new Date(b.utcDatetime).getTime() : 0
-  return Array.from(byDate.entries())
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([date, items]) => [date, [...items].sort((a, b) => timeMs(a) - timeMs(b))])
-}
-
-function formatDayHeading(dateStr: string): string {
-  if (!dateStr || dateStr === "Unknown date") return "Unknown date"
-  const d = new Date(`${dateStr}T00:00:00`)
-  return d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })
-}
-
-function DayGroup({ date, count, children }: { date: string; count: number; children: React.ReactNode }) {
-  const [open, setOpen] = useState(true)
-  return (
-    <div className="flex flex-col gap-2 border-t pt-3 first:border-t-0 first:pt-0">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="flex items-center justify-between gap-2 text-left"
-      >
-        <span className="text-sm font-bold">
-          {formatDayHeading(date)} <span className="font-normal text-muted-foreground">({count})</span>
-        </span>
-        {open ? <ChevronUp className="size-4 text-muted-foreground" /> : <ChevronDown className="size-4 text-muted-foreground" />}
-      </button>
-      {open && <div className="flex flex-col gap-3">{children}</div>}
-    </div>
-  )
-}
-
-type CalEvent = {
-  id: string; title: string; start: string | null; end: string | null
-  allDay: boolean; location: string | null
-}
 type ViewMode = "month" | "week" | "day"
 
 const MONTH_NAMES = ["January","February","March","April","May","June","July","August","September","October","November","December"]
@@ -145,7 +101,7 @@ function DayTimeline({
       const hm = parseBookingHM(b.time)
       if (!hm) continue
       const top = (hm.hour - START_HOUR + hm.minute / 60) * HOUR_HEIGHT
-      res.push({ key: `b-${b.id}`, top, height: HOUR_HEIGHT, label: b.dancerName || "Member", sub: b.time, isCDP: true, booking: b, status: b.status })
+      res.push({ key: `b-${b.id}`, top, height: HOUR_HEIGHT, label: b.dancerName || "Member", sub: `${b.time} ${timezoneAbbrOn(new Date(`${b.date}T12:00:00`))}`, isCDP: true, booking: b, status: b.status })
     }
     for (const e of calEvents) {
       if (!e.start || e.allDay) continue
@@ -385,17 +341,28 @@ function MonthGrid({
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export function PortalTabView({
-  upcoming, completed, cancelled, declined, pendingCount, calendarConnected,
+  upcoming, completed, cancelled, declined, calendarConnected,
 }: {
   upcoming: PrepMasterBooking[]
   completed: PrepMasterBooking[]
   cancelled: PrepMasterBooking[]
   declined: PrepMasterBooking[]
-  pendingCount: number
   calendarConnected: boolean
 }) {
   const todayIso = toIso(new Date())
-  const [tab, setTab] = useState<"list" | "calendar">("list")
+  const router = useRouter()
+  const [tab, setTab] = useState<"overview" | "calendar" | "history">("overview")
+  // Dates depend on the viewer's time zone, so render them only after mount.
+  const [mounted, setMounted] = useState(false)
+  const [showEvents, setShowEvents] = useState(false)
+  useEffect(() => {
+    setMounted(true)
+    try { setShowEvents(localStorage.getItem("portal-schedule-calendar-events") === "on") } catch {}
+  }, [])
+  function toggleEvents(on: boolean) {
+    setShowEvents(on)
+    try { localStorage.setItem("portal-schedule-calendar-events", on ? "on" : "off") } catch {}
+  }
   const [view, setView] = useState<ViewMode>("month")
   const [selectedDate, setSelectedDate] = useState(todayIso)
   const [viewMonth, setViewMonth] = useState(() => {
@@ -407,9 +374,10 @@ export function PortalTabView({
 
   // Only active bookings on calendar
   const activeBookings = useMemo(() => [...upcoming, ...completed], [upcoming, completed])
+  const allBookings = useMemo(() => [...upcoming, ...completed, ...cancelled, ...declined], [upcoming, completed, cancelled, declined])
 
   useEffect(() => {
-    if (tab !== "calendar" || !calendarConnected) return
+    if (!calendarConnected || !(tab === "calendar" || (tab === "overview" && showEvents))) return
     setCalLoading(true)
     const rangeStart = new Date(viewMonth.getFullYear(), viewMonth.getMonth() - 1, 1)
     const rangeEnd = new Date(viewMonth.getFullYear(), viewMonth.getMonth() + 2, 1)
@@ -418,17 +386,26 @@ export function PortalTabView({
       .then((d) => { if (d.events) setCalEvents(d.events) })
       .catch(() => {})
       .finally(() => setCalLoading(false))
-  }, [tab, calendarConnected, viewMonth])
+  }, [tab, showEvents, calendarConnected, viewMonth])
+
+  // The calendar places sessions at the viewer's own date and time, matching the lists.
+  const calendarBookings = useMemo(() => activeBookings.map((b) => {
+    if (!b.utcDatetime) return b
+    const d = new Date(b.utcDatetime)
+    return { ...b, date: toIso(d), time: d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true }) }
+  }), [activeBookings])
+  // Open the stored booking, not the shifted copy, so edits start from the real values.
+  const openFromCalendar = (b: PrepMasterBooking) => setSheetBooking(activeBookings.find((a) => a.id === b.id) ?? b)
 
   const bookingsByDate = useMemo(() => {
     const map: Record<string, PrepMasterBooking[]> = {}
-    for (const b of activeBookings) {
+    for (const b of calendarBookings) {
       if (!b.date) continue
       if (!map[b.date]) map[b.date] = []
       map[b.date].push(b)
     }
     return map
-  }, [activeBookings])
+  }, [calendarBookings])
 
   const eventsByDate = useMemo(() => {
     const map: Record<string, CalEvent[]> = {}
@@ -474,48 +451,40 @@ export function PortalTabView({
     return new Date(`${selectedDate}T00:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" })
   }, [view, viewMonth, selectedDate, weekDates])
 
+  if (!mounted) return null
+
   return (
-    <>
-      {/* Tab bar */}
-      <div className="flex items-center gap-1 self-start rounded-lg border border-border bg-muted p-1">
-        <button onClick={() => setTab("list")}
-          className={cn("flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
-            tab === "list" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
-          )}>
-          <List className="size-4" /> List
-        </button>
-        <button onClick={() => setTab("calendar")}
-          className={cn("flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
-            tab === "calendar" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
-          )}>
-          <CalendarDays className="size-4" /> Calendar
-        </button>
+    <div className="flex flex-col gap-5">
+      <div className="grid grid-cols-3 gap-1 rounded-lg border border-border bg-muted p-1">
+        {(["overview", "calendar", "history"] as const).map((t) => (
+          <button key={t} type="button" aria-pressed={tab === t}
+            onClick={() => {
+              setTab(t)
+              // Today's events are only in range when the loaded month is the current one.
+              if (t === "overview") setViewMonth(new Date(new Date().getFullYear(), new Date().getMonth(), 1))
+            }}
+            className={cn("rounded-md py-1.5 text-sm font-medium capitalize transition-colors",
+              tab === t ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
+            {t}
+          </button>
+        ))}
       </div>
 
-      {/* ── List tab ── */}
-      {tab === "list" && (
+      {tab === "overview" && (
         <>
-          <section className="flex flex-col gap-4">
-            <div className="flex items-center gap-2">
-              <h2 className="font-heading text-xl font-semibold">Upcoming sessions</h2>
-              {pendingCount > 0 && (
-                <Badge variant="destructive" className="rounded-full">{pendingCount} pending</Badge>
-              )}
-            </div>
-            {upcoming.length === 0 ? (
-              <Card><CardContent className="p-6 text-center text-muted-foreground">No upcoming sessions booked yet.</CardContent></Card>
-            ) : (
-              <div className="flex flex-col gap-4">
-                {groupByDay(upcoming).map(([date, items]) => (
-                  <DayGroup key={date} date={date} count={items.length}>
-                    {items.map((b) => <AppointmentCard key={b.id} booking={b} />)}
-                  </DayGroup>
-                ))}
-              </div>
-            )}
-          </section>
-          <PreviousSessionsPanel completed={completed} cancelled={cancelled} declined={declined} />
+          <PortalSummary bookings={allBookings} events={calEvents} calendarConnected={calendarConnected}
+            showEvents={showEvents} onToggleEvents={toggleEvents} onOpen={setSheetBooking} />
+          <PortalAgenda bookings={allBookings} onOpen={setSheetBooking} />
         </>
+      )}
+
+      {tab === "history" && <PortalHistory bookings={allBookings} onOpen={setSheetBooking} />}
+
+      {tab === "calendar" && !calendarConnected && (
+        <div className="flex items-center justify-between gap-3 rounded-xl border bg-card p-4">
+          <p className="text-sm text-muted-foreground">Connect Google Calendar to see your other events here.</p>
+          <Button variant="outline" size="sm" asChild><a href="/api/google-calendar">Connect</a></Button>
+        </div>
       )}
 
       {/* ── Calendar tab ── */}
@@ -553,8 +522,7 @@ export function PortalTabView({
               <span className="flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-sm bg-primary/60 border-l-2 border-primary" /> Confirmed</span>
               <span className="flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-sm bg-amber-100 dark:bg-amber-900/30 border-l-2 border-amber-400" /> Pending</span>
               {calendarConnected && <span className="flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-sm bg-muted/60 border-l-2 border-muted-foreground/40" /> Google Calendar</span>}
-              {!calendarConnected && <span className="italic">Connect Google Calendar to see external events</span>}
-            </div>
+                          </div>
 
             {view === "month" && (
               <MonthGrid
@@ -566,8 +534,8 @@ export function PortalTabView({
 
             {view === "week" && (
               <WeekView
-                weekDates={weekDates} bookings={activeBookings} calEvents={calEvents}
-                todayIso={todayIso} onBookingClick={setSheetBooking}
+                weekDates={weekDates} bookings={calendarBookings} calEvents={calEvents}
+                todayIso={todayIso} onBookingClick={openFromCalendar}
               />
             )}
 
@@ -579,8 +547,8 @@ export function PortalTabView({
                   onSelect={setSelectedDate}
                 />
                 <DayTimeline
-                  dateIso={selectedDate} bookings={activeBookings} calEvents={calEvents}
-                  todayIso={todayIso} onBookingClick={setSheetBooking}
+                  dateIso={selectedDate} bookings={calendarBookings} calEvents={calEvents}
+                  todayIso={todayIso} onBookingClick={openFromCalendar}
                 />
               </div>
             )}
@@ -590,13 +558,9 @@ export function PortalTabView({
         </Card>
       )}
 
-      {/* Booking detail sheet */}
-      <Sheet open={!!sheetBooking} onOpenChange={(open) => { if (!open) setSheetBooking(null) }}>
-        <SheetContent className="w-full sm:max-w-lg overflow-y-auto">
-          <SheetHeader><SheetTitle>Session details</SheetTitle></SheetHeader>
-          {sheetBooking && <div className="mt-4"><AppointmentCard booking={sheetBooking} /></div>}
-        </SheetContent>
-      </Sheet>
-    </>
+      {/* Closing refreshes the lists, so a confirm, decline or edit shows right away. */}
+      <SessionSheet title={sheetBooking ? "Session" : null} bookings={sheetBooking ? [sheetBooking] : []}
+        onClose={() => { setSheetBooking(null); router.refresh() }} />
+    </div>
   )
 }

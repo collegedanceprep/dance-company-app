@@ -8,7 +8,7 @@ import { ChevronDown, Search } from "lucide-react"
 
 const ALL = "All universities"
 
-export function CoachBrowser({ coaches }: { coaches: PrepMaster[] }) {
+export function CoachBrowser({ coaches, planId }: { coaches: PrepMaster[]; planId?: string }) {
   const [selected, setSelected] = useState(ALL)
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
@@ -120,7 +120,7 @@ export function CoachBrowser({ coaches }: { coaches: PrepMaster[] }) {
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map((coach) => (
-            <CoachCard key={coach.id} coach={coach} />
+            <CoachCard key={coach.id} coach={coach} planId={planId} />
           ))}
         </div>
       )}

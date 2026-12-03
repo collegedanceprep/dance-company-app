@@ -13,8 +13,10 @@ import { hasAnyAvailability, buildWeekTemplate } from "@/lib/availability"
 import { planDisplayStatus } from "@/lib/plan-utils"
 import { getCalendarBusyRange } from "@/lib/google-calendar"
 import { BookingFlow } from "@/components/booking-flow"
-import { BrandLogo } from "@/components/brand-logo"
-import { Badge } from "@/components/ui/badge"
+import { MemberShell } from "@/components/dashboard-nav"
+import { getSessionUserWithRole } from "@/lib/roles"
+import { Toaster } from "@/components/ui/sonner"
+import { getUniversityColor } from "@/lib/university-colors"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { ArrowLeft, CalendarX, Ticket } from "lucide-react"
@@ -24,8 +26,10 @@ import { eq } from "drizzle-orm"
 
 export default async function BookPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ masterId: string }>
+  searchParams: Promise<{ planId?: string }>
 }) {
   const session = await auth.api.getSession({ headers: await headers() })
   if (!session?.user) redirect("/")
@@ -33,6 +37,7 @@ export default async function BookPage({
   if (!isAirtableConfigured()) redirect("/dashboard")
 
   const { masterId } = await params
+  const { planId } = await searchParams
   const coach = await getPrepMaster(masterId)
   if (!coach) notFound()
 
@@ -72,25 +77,24 @@ export default async function BookPage({
     .join("")
     .toUpperCase()
 
-  return (
-    <div className="min-h-screen">
-      <header className="sticky top-0 z-40 border-b bg-background/80 backdrop-blur-md">
-        <div className="mx-auto flex max-w-3xl items-center justify-between px-5 py-3">
-          <Link href="/dashboard" aria-label="College Dance Prep home">
-            <BrandLogo />
-          </Link>
-          <Button asChild variant="ghost" size="sm">
-            <Link href="/dashboard/coaches">
-              <ArrowLeft className="size-4" />
-              All PrepMasters
-            </Link>
-          </Button>
-        </div>
-      </header>
+  const isAdmin = (await getSessionUserWithRole())?.role === "admin"
 
-      <main className="mx-auto max-w-3xl px-5 py-8">
-        <div className="mb-8 flex items-center gap-4">
-          <div className="grid size-20 shrink-0 place-items-center overflow-hidden rounded-2xl bg-accent font-heading text-2xl font-semibold text-primary">
+  return (
+    <>
+      <MemberShell
+        user={{ name: profile.name || session.user.name, email: session.user.email, image: session.user.image }}
+        isAdmin={isAdmin}
+      >
+      <main className="mx-auto max-w-2xl px-5 py-6">
+        <Button asChild variant="ghost" size="sm" className="-ml-2 mb-4 text-muted-foreground">
+          <Link href={planId ? `/dashboard/coaches?planId=${encodeURIComponent(planId)}` : "/dashboard/coaches"}>
+            <ArrowLeft className="size-4" />
+            All PrepMasters
+          </Link>
+        </Button>
+
+        <div className="mb-6 flex items-center gap-4 border-b pb-6">
+          <div className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-full bg-accent font-heading text-xl font-semibold text-primary">
             {coach.photoUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={coach.photoUrl} alt={coach.name} className="size-full object-cover" />
@@ -98,15 +102,16 @@ export default async function BookPage({
               initials
             )}
           </div>
-          <div>
-            <p className="text-sm font-medium text-primary">Booking a session with</p>
-            <h1 className="font-heading text-2xl font-semibold tracking-tight">
-              {coach.name}
-            </h1>
-            {coach.region ? (
-              <Badge variant="secondary" className="mt-1.5 font-normal">
-                {coach.region}
-              </Badge>
+          <div className="min-w-0">
+            <p className="text-sm text-muted-foreground">Booking a session with</p>
+            <h1 className="font-heading text-2xl font-bold tracking-tight">{coach.name}</h1>
+            {coach.university ? (
+              <span
+                className="mt-1 inline-block rounded-full px-2.5 py-1 text-[11px] font-semibold leading-none"
+                style={{ backgroundColor: getUniversityColor(coach.university).bg, color: getUniversityColor(coach.university).text }}
+              >
+                {coach.university}
+              </span>
             ) : null}
           </div>
         </div>
@@ -124,10 +129,13 @@ export default async function BookPage({
             bookedSlots={bookedSlots}
             credits={credits}
             plans={plans}
+            initialPlanId={planId}
           />
         )}
       </main>
-    </div>
+      </MemberShell>
+      <Toaster position="top-center" />
+    </>
   )
 }
 
