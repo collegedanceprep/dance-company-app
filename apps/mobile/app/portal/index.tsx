@@ -929,7 +929,7 @@ export default function PortalDashboard() {
   useEffect(() => {
     if (!data) return
     publishPrepMasterSessions(data.upcoming ?? [])
-    publishMonthStats([...(data.upcoming ?? []), ...(data.completed ?? []), ...(data.cancelled ?? [])], "prepMaster")
+    publishMonthStats([...(data.upcoming ?? []), ...(data.completed ?? []), ...(data.cancelled ?? [])])
   }, [data])
 
   // When arriving from an inbox notification, force a fresh load then open the booking.

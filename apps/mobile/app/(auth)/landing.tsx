@@ -22,7 +22,6 @@ export default function LandingScreen() {
 
         <View style={styles.hero}>
           <Text style={styles.headline} accessibilityRole="header">Get Prepared.{"\n"}Make The Team.</Text>
-          <Text style={styles.heroBody}>College Dance Prep is the #1 trusted choice for dancers serious about making their team. Pick your PrepMaster, choose a date, and join the 1,000+ dancers who have #MadeTheTeam</Text>
         </View>
 
         <Text style={styles.sectionLabel}>Create a new account</Text>
@@ -67,7 +66,6 @@ function makeStyles(COLORS: ReturnType<typeof useColors>) {
     logoWrap: { alignItems: "center", marginBottom: SPACING.lg },
     hero: { alignItems: "center", marginBottom: SPACING.xl, gap: SPACING.sm },
     headline: { fontFamily: "Sora_700Bold", fontSize: 32, lineHeight: 38, color: COLORS.text, textAlign: "center" },
-    heroBody: { fontSize: 15, lineHeight: 22, color: COLORS.textSecondary, textAlign: "center" },
     logo: { fontSize: 40, fontWeight: "800", color: COLORS.primary, letterSpacing: 2 },
     logoSub: { fontSize: 13, color: COLORS.text, fontWeight: "500", marginTop: 4 },
     signInBtn: { backgroundColor: COLORS.primary, borderRadius: RADIUS.sm, padding: SPACING.md, alignItems: "center" },

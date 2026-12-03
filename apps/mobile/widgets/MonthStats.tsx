@@ -3,8 +3,9 @@ import { background, containerBackground, cornerRadius, font, foregroundStyle, f
 import { createWidget, type WidgetEnvironment } from "expo-widgets"
 
 export type MonthStatsProps = {
-  // null until a PrepMaster or admin dashboard has loaded; dancers never get past it
-  role: "admin" | "prepMaster" | null
+  signedIn?: boolean
+  // Left out when signed out or in the member view: no numbers are shown. (Never null: widget storage rejects it.)
+  role?: "prepMaster"
   month: string // "YYYY-MM" the counts belong to
   total: number
   pending: number
@@ -21,9 +22,9 @@ function MonthStats(props: MonthStatsProps, env: WidgetEnvironment) {
   const muted = "#a39db3"
   const small = env.widgetFamily === "systemSmall"
   const month = env.date.getFullYear() + "-" + ("0" + (env.date.getMonth() + 1)).slice(-2)
-  const known = props.role === "admin" || props.role === "prepMaster"
+  const known = props.role === "prepMaster"
   const current = known && props.month === month
-  const home = props.role === "admin" ? "cdp:///admin" : props.role === "prepMaster" ? "cdp:///portal" : "cdp:///"
+  const home = known ? "cdp:///portal" : props.signedIn ? "cdp:///member" : "cdp:///"
   const frameAll = [frame({ maxWidth: 1000, maxHeight: 1000, alignment: "topLeading" }), containerBackground("#14101f", "widget"), widgetURL(home)]
 
   const tile = (label: string, value: number, color: string) => (
@@ -37,19 +38,18 @@ function MonthStats(props: MonthStatsProps, env: WidgetEnvironment) {
     return (
       <VStack alignment="leading" spacing={6} modifiers={frameAll}>
         <Text modifiers={[font({ size: 11, weight: "heavy" }), foregroundStyle(pink)]}>DASHBOARD</Text>
-        <Text modifiers={[font({ size: 13 }), foregroundStyle(muted)]}>{known ? "Open the app to update" : "For PrepMasters and admins. Open the app to load."}</Text>
+        <Text modifiers={[font({ size: 13 }), foregroundStyle(muted)]}>{known ? "Open the app to update" : props.signedIn ? "For PrepMasters only" : "Sign in to see your dashboard"}</Text>
         <Spacer />
       </VStack>
     )
   }
 
-  const scope = (props.role === "admin" ? "All" : "Your") + " bookings this month"
   return (
     <VStack alignment="leading" spacing={small ? 4 : 8} modifiers={frameAll}>
       <HStack spacing={6}>
         <VStack alignment="leading" spacing={1}>
           <Text modifiers={[font({ size: small ? 12 : 15, weight: "bold" }), foregroundStyle(white), lineLimit(1)]}>Dashboard</Text>
-          <Text modifiers={[font({ size: 10 }), foregroundStyle(muted), lineLimit(1)]}>{small ? "This month" : scope}</Text>
+          <Text modifiers={[font({ size: 10 }), foregroundStyle(muted), lineLimit(1)]}>{small ? "This month" : "Your bookings this month"}</Text>
         </VStack>
         <Spacer />
         <Text modifiers={[font({ size: small ? 18 : 24, weight: "bold" }), foregroundStyle(white)]}>{String(props.total)}</Text>

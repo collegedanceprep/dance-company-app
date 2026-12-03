@@ -38,7 +38,7 @@ export function CreditTile({ name, count, status = "Active", expiry, single, onP
         {selected ? <Check size={15} color={tint} strokeWidth={3} /> : null}
         {status !== "Active" && <Text style={{ fontSize: 11, fontWeight: "700", color: COLORS.textMuted }}>{status}</Text>}
       </View>
-      <Text style={{ fontSize: compact ? 13 : 17, lineHeight: compact ? 18 : 24, fontFamily: "Sora_700Bold", color: tint }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{name}</Text>
+      <Text style={{ fontSize: compact ? 13 : 17, lineHeight: compact ? 18 : 24, fontFamily: "Sora_700Bold", color: tint }} numberOfLines={1}>{name}</Text>
       {count !== null && <Text style={{ fontSize: compact ? 11 : 13, fontWeight: "600", color: gray ? COLORS.textMuted : COLORS.text }}>{count} {count === 1 ? "credit" : "credits"} left</Text>}
       {expiry ? <Text style={{ fontSize: 11, color: COLORS.textMuted }}>Expires {expiry}</Text> : null}
     </TouchableOpacity>

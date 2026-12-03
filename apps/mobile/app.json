@@ -7,7 +7,7 @@
       "cdp",
       "com.googleusercontent.apps.31400941000-8g9ud8c2pfgkb1590hb0606jg70jq152"
     ],
-    "version": "4.1.1",
+    "version": "4.1.2",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -68,7 +68,7 @@
             {
               "name": "MonthStats",
               "displayName": "Dashboard",
-              "description": "For PrepMasters and admins: this month's pending, confirmed, completed and cancelled.",
+              "description": "For PrepMasters: your pending, confirmed, completed and cancelled.",
               "ios": {
                 "supportedFamilies": [
                   "systemSmall",

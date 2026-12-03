@@ -1,26 +1,18 @@
-import React, { useEffect, useRef, useState } from "react"
+import React, { useEffect, useState } from "react"
 import { API_BASE } from "@/lib/config"
-import { usePathname, useRouter } from "expo-router"
+import { usePathname } from "expo-router"
+import { CdpLoader } from "@/components/CdpLoader"
+import { useRoleGate } from "@/lib/use-role-gate"
 import { AppTabs } from "@/components/AppTabs"
 import { authClient } from "@/lib/auth-client"
 import { WhatsNewHost } from "@/components/WhatsNewTour"
 
 
 export default function PortalLayout() {
-  const router = useRouter()
   const [unread, setUnread] = useState(0)
   const pathname = usePathname()
-  const roleChecked = useRef(false)
 
-  // Role guard — only non-staff users are redirected; admins pass through freely
-  useEffect(() => {
-    if (roleChecked.current) return
-    roleChecked.current = true
-    authClient.$fetch(`${API_BASE}/api/me`).then(({ data }: any) => {
-      const role = data?.role
-      if (role && role !== "prep_master" && role !== "admin") router.replace("/")
-    }).catch(() => { /* network error — do not redirect, let the page load */ })
-  }, [])
+  const allowed = useRoleGate(["prep_master", "admin"])
 
   useEffect(() => {
     authClient.$fetch(`${API_BASE}/api/notifications`).then(({ data }: any) => {
@@ -29,6 +21,8 @@ export default function PortalLayout() {
       }
     }).catch(() => {})
   }, [pathname])
+
+  if (!allowed) return <CdpLoader />
 
   return (
     <>

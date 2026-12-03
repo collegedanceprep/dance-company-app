@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react"
 import { API_BASE } from "@/lib/config"
-import { usePathname, useRouter } from "expo-router"
+import { usePathname } from "expo-router"
+import { CdpLoader } from "@/components/CdpLoader"
+import { useRoleGate } from "@/lib/use-role-gate"
 import { AppTabs } from "@/components/AppTabs"
 import { AdminProvider } from "@/lib/admin-context"
 import { authClient } from "@/lib/auth-client"
@@ -8,15 +10,9 @@ import { authClient } from "@/lib/auth-client"
 
 export default function AdminLayout() {
   const pathname = usePathname()
-  const router = useRouter()
   const [pendingCount, setPendingCount] = useState(0)
 
-  // Server-side role guard — redirect if the session user is not an admin
-  useEffect(() => {
-    authClient.$fetch(`${API_BASE}/api/me`).then(({ data }: any) => {
-      if (!data || data.role !== "admin") router.replace("/")
-    }).catch(() => router.replace("/"))
-  }, [])
+  const allowed = useRoleGate(["admin"])
 
   useEffect(() => {
     authClient.$fetch(`${API_BASE}/api/admin/pending-users`).then(({ data }: any) => {
@@ -26,6 +22,8 @@ export default function AdminLayout() {
       }
     }).catch(() => {})
   }, [pathname])
+
+  if (!allowed) return <CdpLoader />
 
   return (
     <AdminProvider>

@@ -3,7 +3,9 @@ import MonthStats, { type MonthStatsProps } from "@/widgets/MonthStats"
 import MySessions, { type MySessionsProps, type WidgetSession } from "@/widgets/MySessions"
 import { formatTime, type Booking } from "@/components/BookingDetailModal"
 import { fallbackUtcMs } from "@/lib/time-utils"
-import type { MonthSource, PrepMasterSource } from "@/lib/session-widget"
+import { authClient } from "@/lib/auth-client"
+import { API_BASE } from "@/lib/config"
+import type { MonthSource, PrepMasterSource, WidgetView } from "@/lib/session-widget"
 
 type Source = { id: string; date: string; time: string; utcDatetime?: string | null; status: string }
 
@@ -26,6 +28,10 @@ function upcoming<T extends Source>(bookings: T[], nameOf: (b: T) => string): Wi
     .sort((a, b) => a.start - b.start)
 }
 
+// Which part of the app is open. Only that part's data may reach the widgets, so a late
+// response from the view just left can't put its numbers back.
+let view: WidgetView = null
+
 // The PrepMaster dashboard reloads every few seconds; only redraw when something changed
 let published = ""
 
@@ -38,6 +44,7 @@ function publish(props: MySessionsProps) {
 }
 
 export function publishSessions(bookings: Booking[]) {
+  if (view !== "member") return
   try {
     publish({ signedIn: true, role: "dancer", sessions: upcoming(bookings, (b) => b.prepMasterName).slice(0, 8) })
   } catch {
@@ -46,6 +53,7 @@ export function publishSessions(bookings: Booking[]) {
 }
 
 export function publishPrepMasterSessions(bookings: PrepMasterSource[]) {
+  if (view !== "portal") return
   try {
     const all = upcoming(bookings, (b) => b.dancerName || "Member")
     publish({ signedIn: true, role: "prepMaster", sessions: all.slice(0, 8), pendingStarts: all.filter((s) => s.pending).map((s) => s.start) })
@@ -54,47 +62,40 @@ export function publishPrepMasterSessions(bookings: PrepMasterSource[]) {
 
 let publishedStats = ""
 
-// Counted the same way as the dashboard the person is looking at, so the numbers match
-function countMonth(bookings: MonthSource[], role: "admin" | "prepMaster", at: Date): MonthStatsProps {
+// Counted the same way as the PrepMaster dashboard, so the numbers match
+function countMonth(bookings: MonthSource[], at: Date): MonthStatsProps {
   const month = `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}`
-  const counts = { role, month, total: 0, pending: 0, confirmed: 0, completed: 0, cancelled: 0 }
+  const counts = { signedIn: true, role: "prepMaster" as const, month, total: 0, pending: 0, confirmed: 0, completed: 0, cancelled: 0 }
   for (const b of bookings) {
     if (!b.date?.startsWith(month)) continue
     counts.total++
     const status = b.status?.toLowerCase() ?? ""
-    const start = startOf(b, role)
-    const past = start > 0 && start <= at.getTime()
-    if (role === "prepMaster") {
-      if (status.startsWith("cancelled") || status === "declined") counts.cancelled++
-      else counts[status === "pending" ? "pending" : past ? "completed" : "confirmed"]++
-    } else {
-      // As on the admin overview: late cancellations still bill, so they count as completed too
-      if (status.startsWith("cancelled")) counts.cancelled++
-      if (status === "pending") counts.pending++
-      if (status === "confirmed" && !past) counts.confirmed++
-      if (status !== "cancelled" && past) counts.completed++
-    }
+    const start = startOf(b)
+    if (status.startsWith("cancelled") || status === "declined") counts.cancelled++
+    else counts[status === "pending" ? "pending" : start > 0 && start <= at.getTime() ? "completed" : "confirmed"]++
   }
   return counts
 }
 
-// A booking without a time falls back to its date, exactly as each dashboard does it
-function startOf(b: MonthSource, role: "admin" | "prepMaster"): number {
+// A booking without a time falls back to its date, exactly as the dashboard does it
+function startOf(b: MonthSource): number {
   if (b.utcDatetime) return new Date(b.utcDatetime).getTime()
   if (b.date && b.time) return fallbackUtcMs(b.date, b.time)
-  return b.date ? new Date(role === "admin" ? b.date : `${b.date}T00:00:00`).getTime() : 0
+  return b.date ? new Date(`${b.date}T00:00:00`).getTime() : 0
 }
 
-export function publishMonthStats(bookings: MonthSource[], role: "admin" | "prepMaster") {
+// PrepMasters only, and only their own bookings
+export function publishMonthStats(bookings: MonthSource[]) {
+  if (view !== "portal") return
   try {
     const now = new Date()
     const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1)
     // Redrawn as sessions start (confirmed becomes completed) and when the month ends
-    const changes = bookings.map((b) => startOf(b, role)).filter((t) => t > now.getTime() && t < nextMonth.getTime()).sort((a, b) => a - b)
+    const changes = bookings.map(startOf).filter((t) => t > now.getTime() && t < nextMonth.getTime()).sort((a, b) => a - b)
     const entries = [now, ...changes.slice(0, 40).map((t) => new Date(t)), nextMonth].map((date) => ({
       date,
       // At the month rollover the old counts are kept, and the widget asks for a refresh
-      props: countMonth(bookings, role, date === nextMonth ? now : date),
+      props: countMonth(bookings, date === nextMonth ? now : date),
     }))
     const next = JSON.stringify(entries.map((e) => e.props))
     if (next === publishedStats) return
@@ -103,11 +104,47 @@ export function publishMonthStats(bookings: MonthSource[], role: "admin" | "prep
   } catch {}
 }
 
+// The Dashboard widget with no numbers on it: signed out, or in a view that may not see them
+function lockMonthStats(signedIn: boolean) {
+  publishedStats = ""
+  MonthStats.updateSnapshot({ signedIn, month: "", total: 0, pending: 0, confirmed: 0, completed: 0, cancelled: 0 })
+}
+
+export function setWidgetView(next: WidgetView) {
+  view = next
+  try {
+    if (next === "member" || next === "admin") lockMonthStats(true)
+  } catch {}
+}
+
+// Fetches fresh data for the open view, whichever screen of it is showing
+export async function refreshWidgets() {
+  const asked = view
+  // The admin view has nothing to put on either widget
+  if (!asked || asked === "admin") return
+  try {
+    const { data, error } = await authClient.$fetch(`${API_BASE}/api/${asked}/dashboard`)
+    if (view !== asked) return
+    // No PrepMaster record or no access: don't leave another view's numbers up
+    const status = (error as { status?: number } | null)?.status
+    if (asked === "portal" && (status === 403 || status === 404)) lockMonthStats(true)
+    if (error || !data) return
+    const d = data as any
+    published = ""
+    publishedStats = ""
+    if (asked === "member") publishSessions(d.upcoming ?? [])
+    else {
+      publishPrepMasterSessions(d.upcoming ?? [])
+      publishMonthStats([...(d.upcoming ?? []), ...(d.completed ?? []), ...(d.cancelled ?? [])])
+    }
+  } catch {}
+}
+
 export function clearSessionWidget() {
+  view = null
   try {
     published = ""
     MySessions.updateSnapshot({ signedIn: false, sessions: [] })
-    publishedStats = ""
-    MonthStats.updateSnapshot({ role: null, month: "", total: 0, pending: 0, confirmed: 0, completed: 0, cancelled: 0 })
+    lockMonthStats(false)
   } catch {}
 }

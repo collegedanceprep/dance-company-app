@@ -3,7 +3,7 @@ import { API_BASE } from "@/lib/config"
 import { AppState } from "react-native"
 import { ForceUpdateModal } from "@/components/ForceUpdateModal"
 import Constants from "expo-constants"
-import { Stack } from "expo-router"
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider as NavigationThemeProvider } from "expo-router"
 import { StatusBar } from "expo-status-bar"
 import * as WebBrowser from "expo-web-browser"
 import * as SplashScreen from "expo-splash-screen"
@@ -26,11 +26,11 @@ import {
   addNotificationResponseListener,
   handleNotificationResponse,
 } from "@/lib/push-notifications"
-import { useRouter, usePathname } from "expo-router"
+import { useRouter, usePathname, useSegments } from "expo-router"
 import { useSession, authClient } from "@/lib/auth-client"
 import { ThemeProvider, useTheme } from "@/lib/theme-context"
 import { TourProvider } from "@/lib/tour"
-import { clearSessionWidget } from "@/lib/session-widget"
+import { clearSessionWidget, refreshWidgets, setWidgetView } from "@/lib/session-widget"
 
 WebBrowser.maybeCompleteAuthSession()
 SplashScreen.preventAutoHideAsync()
@@ -54,9 +54,24 @@ function RootLayoutInner() {
   useEffect(() => {
     if (!sessionPending && !sessionError && !session) clearSessionWidget()
   }, [session, sessionPending, sessionError])
-  const { isDark } = useTheme()
+  const { colors, isDark } = useTheme()
+  // Screens sit on the navigator's own background while sliding in, which is light unless told otherwise
+  const baseTheme = isDark ? DarkTheme : DefaultTheme
+  const navigationTheme = { ...baseTheme, colors: { ...baseTheme.colors, background: colors.background } }
   const router = useRouter()
   const pathname = usePathname()
+  // Refresh the widgets on every app open, and when switching between admin, PrepMaster and member
+  const area = useSegments()[0]
+  const widgetView = area === "admin" || area === "portal" || area === "member" ? area : null
+  useEffect(() => {
+    if (!session?.user || !widgetView) return
+    setWidgetView(widgetView)
+    refreshWidgets()
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") refreshWidgets()
+    })
+    return () => sub.remove()
+  }, [session?.user?.id, widgetView])
   const listenerRef = useRef<{ remove: () => void } | null>(null)
   const lastCheckedRef = useRef(0)
   const [updateRequired, setUpdateRequired] = useState(false)
@@ -123,7 +138,7 @@ function RootLayoutInner() {
   }, [])
 
   return (
-    <>
+    <NavigationThemeProvider value={navigationTheme}>
       <StatusBar style={isDark ? "light" : "dark"} />
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="index" />
@@ -133,7 +148,7 @@ function RootLayoutInner() {
         <Stack.Screen name="portal" />
       </Stack>
       <ForceUpdateModal visible={updateRequired} appStoreUrl={appStoreUrl} />
-    </>
+    </NavigationThemeProvider>
   )
 }
 
