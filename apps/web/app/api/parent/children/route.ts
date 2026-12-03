@@ -5,6 +5,7 @@ import { TABLES, appBase, type ClientFields } from "@/lib/airtable"
 import { db } from "@/lib/db"
 import { parentActiveChild } from "@/lib/db/schema"
 import { eq } from "drizzle-orm"
+import { getMemberPhotoUrls } from "@/lib/member-photo"
 
 export async function GET() {
   const session = await auth.api.getSession({ headers: await headers() })
@@ -26,7 +27,11 @@ export async function GET() {
   const [sel] = await db.select().from(parentActiveChild).where(eq(parentActiveChild.parentUserId, session.user.id)).limit(1)
   const selectedChildId = sel?.childUserId ?? records[0].fields["User ID"] ?? null
 
+  // A photo lookup problem shouldn't stop a parent from picking their dancer.
+  const photos: Record<string, string> = await getMemberPhotoUrls(records.map((r) => r.id)).catch(() => ({}))
+
   const children = records.map((r) => ({
+    photoUrl: photos[r.id] ?? null,
     userId: r.fields["User ID"] ?? "",
     name: r.fields.Name ?? "",
     email: r.fields.Email ?? "",
