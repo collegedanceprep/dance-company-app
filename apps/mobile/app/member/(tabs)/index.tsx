@@ -1,3 +1,4 @@
+import { CreditTile, CREDIT_TILE_W } from "@/components/CreditTile"
 import { PullRefreshBrand, pullTint } from "@/components/CdpLoader"
 import { CdpLoader } from "@/components/CdpLoader"
 import { useEffect, useState, useCallback, useRef } from "react"
@@ -8,13 +9,14 @@ import {
 } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 import { useRouter, useFocusEffect } from "expo-router"
-import { Ticket, Package, ChevronRight, CalendarPlus } from "lucide-react-native"
+import { ChevronRight, CalendarPlus } from "lucide-react-native"
 import { authClient, useSession } from "@/lib/auth-client"
 import { SPACING, RADIUS } from "@/constants/theme"
 import { useColors } from "@/lib/theme-context"
 import { BookingDetailModal, formatDate, formatTime, type Booking } from "@/components/BookingDetailModal"
 import { length } from "@/components/PortalOverview"
 import { fallbackUtcMs } from "@/lib/time-utils"
+import { publishSessions } from "@/lib/session-widget"
 
 
 type MemberPlan = {
@@ -47,8 +49,8 @@ function CreditsCard({ plans, credits, onUse }: { plans: MemberPlan[]; credits: 
 
   return (
     <View style={[styles.card, { gap: SPACING.sm }]}>
-      <View style={styles.cardHeaderRow}>
-        <Text style={styles.sectionTitle}>Session credits</Text>
+      <View style={[styles.cardHeaderRow, { marginBottom: SPACING.sm }]}>
+        <Text style={styles.sectionTitle}>My credits</Text>
         <View style={styles.toggle}>
             <TouchableOpacity style={[styles.toggleBtn, view === "active" && styles.toggleBtnActive]} onPress={() => setView("active")} activeOpacity={0.7}>
               <Text style={[styles.toggleText, view === "active" && styles.toggleTextActive]}>Active</Text>
@@ -65,7 +67,7 @@ function CreditsCard({ plans, credits, onUse }: { plans: MemberPlan[]; credits: 
       ) : (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} decelerationRate="fast" snapToInterval={CREDIT_TILE_W + SPACING.sm} snapToAlignment="start" style={styles.creditScroll} contentContainerStyle={styles.creditRow}>
           {shownPlans.length === 0 ? (
-            <CreditTile name="Session credits" count={credits} status="Active" single={false} onPress={() => onUse()} />
+            <CreditTile name="My credits" count={credits} status="Active" single={false} onPress={() => onUse()} />
           ) : shownPlans.map((plan) => {
             const status = planDisplayStatus(plan)
             const isActive = status === "Active"
@@ -78,32 +80,6 @@ function CreditsCard({ plans, credits, onUse }: { plans: MemberPlan[]; credits: 
     </View>
   )
 }
-
-const CREDIT_TILE_W = 140
-
-// Singles are colored by session length; packs get their own color. Mid tones read in light and dark mode.
-const SINGLE_COLORS: Record<string, string> = { "30": "#0891b2", "45": "#8b5cf6", "60": "#ec4899", "90": "#ea580c" }
-const PACK_COLOR = "#059669"
-
-function CreditTile({ name, count, status, expiry, single, onPress }: { name: string; count: number | null; status: string; expiry?: string | null; single: boolean; onPress?: () => void }) {
-  const COLORS = useColors()
-  const styles = makeStyles(COLORS)
-  const tint = single ? SINGLE_COLORS[name.match(/30|45|60|90/)?.[0] ?? "60"] : PACK_COLOR
-  const Icon = single ? Ticket : Package
-  return (
-    <TouchableOpacity style={[styles.creditTile, { borderColor: tint, backgroundColor: `${tint}1f` }]} onPress={onPress} disabled={!onPress} activeOpacity={0.7}
-      accessibilityRole={onPress ? "button" : undefined} accessibilityHint={onPress ? "Books a session with this credit" : undefined}>
-      <View style={styles.creditTop}>
-        <Icon size={20} color={tint} />
-        {status !== "Active" && <Text style={styles.creditStatus}>{status}</Text>}
-      </View>
-      <Text style={[styles.creditName, { color: tint }]} numberOfLines={2}>{name}</Text>
-      {count !== null && <Text style={styles.creditCount}>{count} {count === 1 ? "credit" : "credits"} left</Text>}
-      {expiry ? <Text style={styles.creditExpiry}>Expires {expiry}</Text> : null}
-    </TouchableOpacity>
-  )
-}
-
 
 function fmtSessionType(s: string | null | undefined): string {
   if (!s) return ""
@@ -219,6 +195,7 @@ export default function MemberHomeScreen() {
         throw new Error((err as any)?.statusText ?? "Failed to load")
       }
       setData(result as DashboardData); setError(null)
+      publishSessions((result as DashboardData).upcoming ?? [])
     } catch (e) { setError(e instanceof Error ? e.message : "Something went wrong.") }
   }, [])
 
@@ -272,17 +249,18 @@ export default function MemberHomeScreen() {
       <PullRefreshBrand refreshing={refreshing} />
       <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={pullTint(COLORS.primary)} colors={[COLORS.primary]} />}>
         <View style={styles.header}>
+          <View style={{ flex: 1, gap: 4 }}>
+              <Text style={styles.greeting}>{isParentView ? `Welcome to ${firstName}'s account!` : `Welcome, ${firstName}!`}</Text>
+              <Text style={styles.greetingSub}>{isParentView ? `Here's ${firstName}'s training overview.` : "Here's your training overview."}</Text>
+          </View>
           <TouchableOpacity style={styles.bookBtn} onPress={() => router.push("/member/book" as any)} activeOpacity={0.8} accessibilityLabel="Book a session">
             <CalendarPlus size={15} color="#fff" />
             <Text style={styles.bookBtnText}>Book</Text>
           </TouchableOpacity>
-          <View style={{ gap: 4 }}>
-              <Text style={styles.greeting}>{isParentView ? `Welcome to ${firstName}'s account!` : `Welcome, ${firstName}!`}</Text>
-              <Text style={styles.greetingSub}>{isParentView ? `Here's ${firstName}'s training overview.` : "Here's your training overview."}</Text>
-          </View>
         </View>
         {error ? <View style={styles.errorBox}><Text style={styles.errorText}>{error}</Text></View> : null}
         <CreditsCard plans={plans} credits={credits} onUse={(planId) => router.push((planId ? `/member/book?planId=${encodeURIComponent(planId)}` : "/member/book") as any)} />
+        <View style={{ height: 1, backgroundColor: COLORS.border }} />
         <UpcomingCard bookings={upcoming} onOpen={setSelectedBooking} />
         {past.length > 0 && (
           <View style={styles.section}>
@@ -322,17 +300,11 @@ function makeStyles(COLORS: ReturnType<typeof useColors>) {
     safe: { flex: 1, backgroundColor: COLORS.background },
     center: { flex: 1, justifyContent: "center", alignItems: "center" },
     scroll: { padding: SPACING.md, gap: SPACING.md, paddingBottom: SPACING.xl },
-    header: { gap: SPACING.sm },
-    bookBtn: { alignSelf: "flex-end", flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: COLORS.primary, paddingHorizontal: 16, paddingVertical: 8, borderRadius: RADIUS.full },
+    header: { flexDirection: "row", alignItems: "flex-start", gap: SPACING.sm },
+    bookBtn: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: COLORS.primary, paddingHorizontal: 16, paddingVertical: 8, borderRadius: RADIUS.full },
     bookBtnText: { fontSize: 13, fontWeight: "700", color: "#fff" },
     creditScroll: { marginHorizontal: -SPACING.md },
     creditRow: { paddingHorizontal: SPACING.md, gap: SPACING.sm },
-    creditTile: { width: 140, gap: 4, borderRadius: RADIUS.sm, borderWidth: 1, padding: 12 },
-    creditTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-    creditCount: { fontSize: 13, fontWeight: "600", color: COLORS.text },
-    creditExpiry: { fontSize: 11, color: COLORS.textMuted },
-    creditStatus: { fontSize: 11, fontWeight: "700", color: COLORS.textMuted },
-    creditName: { fontSize: 18, fontFamily: "Sora_700Bold" },
     greeting: { fontSize: 26, color: COLORS.text, fontFamily: "Sora_700Bold" },
     greetingSub: { fontSize: 14, color: COLORS.textMuted },
     errorBox: { backgroundColor: COLORS.redLight, borderRadius: RADIUS.sm, padding: SPACING.sm },

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { View, Text, StyleSheet, ScrollView, TextInput, TouchableOpacity, Modal, FlatList, Image } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 import { Plus, X, Search, GraduationCap } from "lucide-react-native"
@@ -7,6 +7,8 @@ import { useTheme } from "@/lib/theme-context"
 import { getUniversityColor } from "@/lib/university-colors"
 import { getUniversityLogo } from "@/lib/university-logos"
 import { UNIVERSITIES, UNIVERSITY_ALIASES } from "@/lib/universities"
+import { API_BASE } from "@/lib/config"
+import { authClient } from "@/lib/auth-client"
 
 const TILE_W = 140
 
@@ -17,10 +19,19 @@ export function DreamSchools({ value, onChange }: { value: string[]; onChange: (
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
 
+  // The server adds any new PrepMaster schools; the built-in list covers offline use.
+  const [schools, setSchools] = useState(UNIVERSITIES)
+  useEffect(() => {
+    authClient.$fetch(`${API_BASE}/api/universities`).then(({ data }) => {
+      const next = (data as any)?.schools
+      if (Array.isArray(next) && next.length) setSchools(next)
+    }).catch(() => {})
+  }, [])
+
   const q = query.trim().toLowerCase()
   const filtered = q
-    ? UNIVERSITIES.filter((u) => `${u} ${UNIVERSITY_ALIASES[u] ?? ""}`.toLowerCase().includes(q))
-    : UNIVERSITIES
+    ? schools.filter((u) => `${u} ${UNIVERSITY_ALIASES[u] ?? ""}`.toLowerCase().includes(q))
+    : schools
 
   function toggle(u: string) {
     onChange(value.includes(u) ? value.filter((x) => x !== u) : [...value, u])
@@ -122,14 +133,16 @@ function makeStyles(COLORS: ReturnType<typeof useTheme>["colors"]) {
   return StyleSheet.create({
     scroll: { marginHorizontal: -SPACING.md },
     row: { paddingHorizontal: SPACING.md, gap: SPACING.sm },
-    tile: { width: TILE_W, minHeight: 140, alignItems: "center", justifyContent: "center", gap: SPACING.sm, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.md, padding: SPACING.md },
+    tile: { width: TILE_W, minHeight: 140, alignItems: "center", justifyContent: "flex-start", gap: SPACING.sm, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.md, paddingHorizontal: SPACING.md, paddingTop: 25, paddingBottom: 7 },
     remove: { position: "absolute", top: 10, right: 10, zIndex: 1 },
     logoWrap: { width: 64, height: 64, borderRadius: 32, backgroundColor: "#ffffff", borderWidth: 2, alignItems: "center", justifyContent: "center" },
     logo: { width: 46, height: 46 },
-    name: { fontSize: 14, fontWeight: "700", color: COLORS.text, textAlign: "center" },
+    // Always two lines tall, so logos and names line up across tiles. The uneven top/bottom
+    // padding on the tiles centers the usual one-line name.
+    name: { height: 36, lineHeight: 18, fontSize: 14, fontWeight: "700", color: COLORS.text, textAlign: "center" },
     addTile: { borderStyle: "dashed", backgroundColor: "transparent" },
-    addIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: COLORS.primaryLight, alignItems: "center", justifyContent: "center" },
-    addText: { fontSize: 14, fontWeight: "700", color: COLORS.plum, textAlign: "center" },
+    addIcon: { width: 64, height: 64, borderRadius: 32, backgroundColor: COLORS.primaryLight, alignItems: "center", justifyContent: "center" },
+    addText: { height: 36, lineHeight: 18, fontSize: 14, fontWeight: "700", color: COLORS.plum, textAlign: "center" },
     modalSafe: { flex: 1, backgroundColor: COLORS.background },
     modalHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: SPACING.md, paddingVertical: SPACING.sm, borderBottomWidth: 1, borderBottomColor: COLORS.border },
     modalTitle: { fontSize: 17, fontWeight: "700", color: COLORS.text },
@@ -139,11 +152,11 @@ function makeStyles(COLORS: ReturnType<typeof useTheme>["colors"]) {
     empty: { textAlign: "center", color: COLORS.textMuted, fontSize: 14, paddingTop: SPACING.xl },
     grid: { padding: SPACING.md, gap: SPACING.sm, paddingBottom: SPACING.xl },
     gridRow: { gap: SPACING.sm },
-    gridTile: { flex: 1, alignItems: "center", justifyContent: "center", minHeight: 150, gap: SPACING.sm, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.md, paddingVertical: SPACING.md, paddingHorizontal: SPACING.sm },
+    gridTile: { flex: 1, alignItems: "center", justifyContent: "flex-start", minHeight: 150, gap: SPACING.sm, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.md, paddingTop: 25, paddingBottom: 7, paddingHorizontal: SPACING.sm },
     gridTileSelected: { borderColor: COLORS.plum, borderWidth: 2 },
     gridLogoWrap: { width: 84, height: 84, borderRadius: 42, backgroundColor: "#ffffff", borderWidth: 2, alignItems: "center", justifyContent: "center" },
     gridLogo: { width: 60, height: 60 },
-    gridName: { fontSize: 14, fontWeight: "700", color: COLORS.text, textAlign: "center" },
+    gridName: { height: 36, lineHeight: 18, fontSize: 14, fontWeight: "700", color: COLORS.text, textAlign: "center" },
     check: { position: "absolute", top: 8, right: 8, width: 22, height: 22, borderRadius: 11, backgroundColor: COLORS.plum, alignItems: "center", justifyContent: "center" },
     checkText: { color: "#fff", fontSize: 13, fontWeight: "800" },
     disclaimerBar: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: COLORS.border, backgroundColor: COLORS.background, paddingVertical: SPACING.sm, paddingHorizontal: SPACING.md },

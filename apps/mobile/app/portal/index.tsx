@@ -17,6 +17,7 @@ import { PortalSummary, PortalHistory, PortalAgenda, length as sessionLength } f
 import { useLocalSearchParams } from "expo-router"
 import { authClient, useSession } from "@/lib/auth-client"
 import { formatTime } from "@/components/BookingDetailModal"
+import { publishMonthStats, publishPrepMasterSessions } from "@/lib/session-widget"
 import { getTimezoneAbbr } from "@/lib/time-utils"
 import { SPACING, RADIUS } from "@/constants/theme"
 import { useColors, useTheme } from "@/lib/theme-context"
@@ -923,6 +924,13 @@ export default function PortalDashboard() {
   }, [])
 
   useEffect(() => { load().finally(() => setLoading(false)) }, [load])
+
+  // Keep the home screen widget in step with what this screen shows, including replies just made
+  useEffect(() => {
+    if (!data) return
+    publishPrepMasterSessions(data.upcoming ?? [])
+    publishMonthStats([...(data.upcoming ?? []), ...(data.completed ?? []), ...(data.cancelled ?? [])], "prepMaster")
+  }, [data])
 
   // When arriving from an inbox notification, force a fresh load then open the booking.
   // The portal tab can be already-mounted with stale data, so we must re-fetch first.

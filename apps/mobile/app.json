@@ -3,8 +3,11 @@
     "name": "College Dance Prep",
     "slug": "cdp",
     "owner": "college-dance-prep",
-    "scheme": ["cdp", "com.googleusercontent.apps.31400941000-8g9ud8c2pfgkb1590hb0606jg70jq152"],
-    "version": "4.1.0",
+    "scheme": [
+      "cdp",
+      "com.googleusercontent.apps.31400941000-8g9ud8c2pfgkb1590hb0606jg70jq152"
+    ],
+    "version": "4.1.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -44,6 +47,36 @@
           "icon": "./assets/notification-icon.png",
           "color": "#e91e8c",
           "sounds": []
+        }
+      ],
+      [
+        "expo-widgets",
+        {
+          "widgets": [
+            {
+              "name": "MySessions",
+              "displayName": "My bookings",
+              "description": "See your upcoming bookings and jump to what you need next.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium",
+                  "systemLarge"
+                ]
+              }
+            },
+            {
+              "name": "MonthStats",
+              "displayName": "Dashboard",
+              "description": "For PrepMasters and admins: this month's pending, confirmed, completed and cancelled.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium"
+                ]
+              }
+            }
+          ]
         }
       ]
     ],

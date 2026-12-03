@@ -1,5 +1,5 @@
-import { useEffect, useRef } from "react"
-import { AccessibilityInfo, ActivityIndicator, Animated, Easing, Platform, StyleSheet, View } from "react-native"
+import { useEffect, useRef, useState } from "react"
+import { AccessibilityInfo, ActivityIndicator, Animated, Easing, Platform, StyleSheet, View, useWindowDimensions } from "react-native"
 import { useTheme } from "@/lib/theme-context"
 
 const LETTERS = ["C", "D", "P"]
@@ -32,8 +32,19 @@ export function CdpLoader({ small = false }: { small?: boolean }) {
     return () => { cancelled = true; loop?.stop() }
   }, [values])
 
+  // Screens differ in headers and safe areas, so the full-size loader measures itself
+  // and moves to the middle of the screen: it sits in the same spot everywhere.
+  const anchor = useRef<View>(null)
+  const { height: screenHeight } = useWindowDimensions()
+  const [offset, setOffset] = useState<number | null>(small ? 0 : null)
+  const center = () => {
+    if (small) return
+    anchor.current?.measureInWindow((_x, y, _w, h) => setOffset(h ? screenHeight / 2 - (y + h / 2) : 0))
+  }
+
   return (
-    <View style={styles.wrap} accessible accessibilityRole="progressbar" accessibilityLabel="Loading">
+    <View ref={anchor} onLayout={center} collapsable={false}>
+    <View style={[styles.wrap, !small && styles.wrapFull, { opacity: offset === null ? 0 : 1, transform: [{ translateY: offset ?? 0 }] }]} accessible accessibilityRole="progressbar" accessibilityLabel="Loading">
       <View style={[styles.row, small && styles.rowSmall]}>
         {LETTERS.map((letter, i) => (
           <Animated.Text
@@ -46,6 +57,7 @@ export function CdpLoader({ small = false }: { small?: boolean }) {
         ))}
       </View>
       <ActivityIndicator size="small" color={COLORS.primary} style={styles.wheel} />
+    </View>
     </View>
   )
 }
@@ -70,6 +82,8 @@ export const pullTint = (color: string) => (Platform.OS === "ios" ? "transparent
 
 const styles = StyleSheet.create({
   wrap: { alignItems: "center" },
+  // Balances the hop room above the letters, so what you see is what gets centered
+  wrapFull: { paddingBottom: 26 },
   // Top padding leaves room for the hop so letters aren't clipped.
   row: { flexDirection: "row", gap: 4, paddingTop: 20, alignSelf: "center" },
   letter: { fontSize: 40, lineHeight: 50, fontFamily: "Sora_700Bold" },

@@ -58,7 +58,9 @@ export default function MemberProfileScreen() {
   const [newGoal, setNewGoal] = useState("")
   const [newIcon, setNewIcon] = useState(DEFAULT_GOAL_ICON)
   const [addingGoal, setAddingGoal] = useState(false)
-  const [iconEditIndex, setIconEditIndex] = useState<number | null>(null)
+  const [editIndex, setEditIndex] = useState<number | null>(null)
+  const [editText, setEditText] = useState("")
+  const [editIcon, setEditIcon] = useState(DEFAULT_GOAL_ICON)
   // Goals are stored as one newline-separated string (no schema change); each line is a tile.
   // A line may start with one icon emoji from GOAL_ICONS, e.g. "🌀 Improve turns" — plain text
   // everywhere else (web, admin) and no icon prefix means the default icon.
@@ -69,12 +71,38 @@ export default function MemberProfileScreen() {
     if (!t || goalList.some((g) => g.text.toLowerCase() === t.toLowerCase())) return
     setGoalList([...goalList, { icon, text: t }]); setNewGoal(""); setNewIcon(DEFAULT_GOAL_ICON); setAddingGoal(false)
   }
+  function startEdit(i: number) {
+    if (editIndex === i) { setEditIndex(null); return }
+    setEditIndex(i); setEditText(goalList[i].text); setEditIcon(goalList[i].icon); setAddingGoal(false)
+  }
+  function saveEdit() {
+    const t = editText.trim()
+    if (editIndex === null || !t) return
+    const current = goalList[editIndex]
+    if (current && (current.text !== t || current.icon !== editIcon)) setGoalList(goalList.map((g, j) => (j === editIndex ? { icon: editIcon, text: t } : g)))
+    setEditIndex(null)
+  }
   const [googleLinking, setGoogleLinking] = useState(false)
   const [isGoogleLinked, setIsGoogleLinked] = useState(false)
   const [calendarConnected, setCalendarConnected] = useState(false)
   const [actualRole, setActualRole] = useState<string | null>(null)
   const [nudgeDismissed, setNudgeDismissed] = useState(true) // default true to avoid flash
-  const params = useLocalSearchParams<{ calendar?: string }>()
+  const params = useLocalSearchParams<{ calendar?: string; addGoal?: string }>()
+  const goalsRef = useRef<View | null>(null)
+  const scrollY = useRef(0)
+
+  // "Add a goal" on the home screen widget lands here
+  useEffect(() => {
+    if (params.addGoal !== "1" || !profile) return
+    setAddingGoal(true)
+    const timer = setTimeout(() => {
+      // Where the goals sit on screen, plus how far we've already scrolled, gives the target
+      goalsRef.current?.measureInWindow((_x, y) => mainScroll.current?.scrollTo({ y: Math.max(0, scrollY.current + y - 90), animated: true }))
+    }, 700)
+    // Clear the parameter once the scroll has finished, so tapping the widget again works
+    const done = setTimeout(() => router.setParams({ addGoal: undefined }), 1800)
+    return () => { clearTimeout(timer); clearTimeout(done) }
+  }, [params.addGoal, !!profile])
 
   useEffect(() => {
     SecureStore.getItemAsync("member-google-nudge-dismissed").then((v) => {
@@ -286,7 +314,7 @@ export default function MemberProfileScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        <ScrollView contentInsetAdjustmentBehavior="automatic" ref={mainScroll} contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        <ScrollView contentInsetAdjustmentBehavior="automatic" ref={mainScroll} onScroll={(e) => { scrollY.current = e.nativeEvent.contentOffset.y }} scrollEventThrottle={16} contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
           <View style={styles.titleRow}>
             <Text style={styles.title}>Profile</Text>
             <TouchableOpacity style={styles.signOutTop} onPress={handleSignOut} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} activeOpacity={0.8}>
@@ -333,31 +361,6 @@ export default function MemberProfileScreen() {
             )}
           </View>
 
-          {!isGoogleLinked && !nudgeDismissed && !profile?.isParentView && (
-            <View style={styles.nudgeBanner}>
-              <View style={styles.nudgeGIcon}>
-                <Svg viewBox="0 0 24 24" width={20} height={20}>
-                  <Path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
-                  <Path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
-                  <Path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z" fill="#FBBC05"/>
-                  <Path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
-                </Svg>
-              </View>
-              <View style={styles.nudgeText}>
-                <Text style={styles.nudgeTitle}>Sign in faster with Google</Text>
-                <Text style={styles.nudgeSub}>Link your Google account to skip the password next time.</Text>
-              </View>
-              <TouchableOpacity style={styles.nudgeBtn} onPress={handleConnectGoogle} disabled={googleLinking} activeOpacity={0.8}>
-                {googleLinking
-                  ? <ActivityIndicator size="small" color={COLORS.primary} />
-                  : <Text style={styles.nudgeBtnText}>Link</Text>}
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.nudgeDismiss} onPress={dismissNudge} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                <X size={14} color={COLORS.textMuted} />
-              </TouchableOpacity>
-            </View>
-          )}
-
           <View style={styles.sectionDivider} />
           {/* Contact */}
           <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Contact</Text></View>
@@ -391,43 +394,50 @@ export default function MemberProfileScreen() {
           <View style={styles.sectionDivider} />
           {/* Goals */}
           <View ref={tGoals} collapsable={false} style={{ gap: SPACING.md }}>
+          <View ref={goalsRef} collapsable={false} style={{ position: "absolute", top: 0, width: 1, height: 1 }} />
           <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Training goals</Text></View>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} decelerationRate="fast" snapToInterval={GOAL_TILE_W + SPACING.sm} snapToAlignment="start" contentContainerStyle={styles.goalRow} style={styles.goalScroll} keyboardShouldPersistTaps="handled">
             {goalList.map((g, i) => (
-              <View key={`${g.text}-${i}`} style={styles.goalTile}>
+              <TouchableOpacity key={`${g.text}-${i}`} style={[styles.goalTile, editIndex === i && { borderColor: COLORS.plum }]} onPress={() => startEdit(i)} activeOpacity={0.7} accessibilityHint="Edits this goal">
                 <View style={styles.goalTop}>
-                  <TouchableOpacity style={styles.goalIcon} onPress={() => setIconEditIndex(iconEditIndex === i ? null : i)} activeOpacity={0.7} accessibilityLabel={`Change icon for ${g.text}`}>
+                  <View style={styles.goalIcon}>
                     <Text style={styles.goalEmoji}>{g.icon}</Text>
-                  </TouchableOpacity>
+                  </View>
                   <TouchableOpacity onPress={() => Alert.alert(
                     "Delete this goal?",
                     "Are you sure you want to delete this goal? This can't be undone.",
                     [
                       { text: "Cancel", style: "cancel" },
-                      { text: "Delete", style: "destructive", onPress: () => { setGoalList(goalList.filter((_, j) => j !== i)); setIconEditIndex(null) } },
+                      { text: "Delete", style: "destructive", onPress: () => { setGoalList(goalList.filter((_, j) => j !== i)); setEditIndex(null) } },
                     ],
                   )} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} accessibilityLabel={`Remove goal ${g.text}`}>
                     <X size={14} color={COLORS.textMuted} />
                   </TouchableOpacity>
                 </View>
                 <Text style={styles.goalText} numberOfLines={4}>{g.text}</Text>
-              </View>
+              </TouchableOpacity>
             ))}
-            <TouchableOpacity style={[styles.goalTile, styles.goalAddTile]} onPress={() => setAddingGoal(true)} activeOpacity={0.7} accessibilityLabel="Add a goal">
+            <TouchableOpacity style={[styles.goalTile, styles.goalAddTile]} onPress={() => { setAddingGoal(true); setEditIndex(null) }} activeOpacity={0.7} accessibilityLabel="Add a goal">
               <View style={styles.goalIcon}><Plus size={18} color={COLORS.plum} /></View>
               <Text style={styles.goalAddText}>{goalList.length === 0 ? "Add your first goal" : "Add goal"}</Text>
             </TouchableOpacity>
           </ScrollView>
           </View>
-          {iconEditIndex !== null && goalList[iconEditIndex] && (
+          {editIndex !== null && goalList[editIndex] && (
             <View style={styles.addGoalWrap}>
-              <Text style={styles.pickLabel}>Choose an icon for "{goalList[iconEditIndex].text}"</Text>
+              <Text style={styles.pickLabel}>Edit goal</Text>
               <View style={styles.iconPickRow}>
                 {GOAL_ICONS.map((ic) => (
-                  <TouchableOpacity key={ic} style={[styles.iconPick, goalList[iconEditIndex].icon === ic && styles.iconPickActive]} onPress={() => { setGoalList(goalList.map((g, j) => (j === iconEditIndex ? { ...g, icon: ic } : g))); setIconEditIndex(null) }} activeOpacity={0.7}>
+                  <TouchableOpacity key={ic} style={[styles.iconPick, editIcon === ic && styles.iconPickActive]} onPress={() => setEditIcon(ic)} activeOpacity={0.7}>
                     <Text style={styles.iconPickEmoji}>{ic}</Text>
                   </TouchableOpacity>
                 ))}
+              </View>
+              <View style={styles.addGoalRow}>
+                <TextInput key={editIndex} style={styles.addGoalInput} value={editText} onChangeText={setEditText} placeholder="e.g. Improve turns" placeholderTextColor={COLORS.textMuted} autoFocus returnKeyType="done" onSubmitEditing={saveEdit} maxLength={80} />
+                <TouchableOpacity style={[styles.addGoalBtn, !editText.trim() && { opacity: 0.4 }]} onPress={saveEdit} disabled={!editText.trim()} activeOpacity={0.8}>
+                  <Text style={styles.addGoalBtnText}>Done</Text>
+                </TouchableOpacity>
               </View>
             </View>
           )}
@@ -516,6 +526,30 @@ export default function MemberProfileScreen() {
               )}
             </View>
           </View>
+          {!isGoogleLinked && !nudgeDismissed && !profile?.isParentView && (
+            <View style={styles.nudgeBanner}>
+              <View style={styles.nudgeGIcon}>
+                <Svg viewBox="0 0 24 24" width={20} height={20}>
+                  <Path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
+                  <Path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
+                  <Path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z" fill="#FBBC05"/>
+                  <Path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
+                </Svg>
+              </View>
+              <View style={styles.nudgeText}>
+                <Text style={styles.nudgeTitle}>Sign in faster with Google</Text>
+                <Text style={styles.nudgeSub}>Link your Google account to skip the password next time.</Text>
+              </View>
+              <TouchableOpacity style={styles.nudgeBtn} onPress={handleConnectGoogle} disabled={googleLinking} activeOpacity={0.8}>
+                {googleLinking
+                  ? <ActivityIndicator size="small" color={COLORS.primary} />
+                  : <Text style={styles.nudgeBtnText}>Link</Text>}
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.nudgeDismiss} onPress={dismissNudge} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                <X size={14} color={COLORS.textMuted} />
+              </TouchableOpacity>
+            </View>
+          )}
 
           {profile?.isParentView && (
             <TouchableOpacity
@@ -592,11 +626,11 @@ function makeStyles(COLORS: ReturnType<typeof useTheme>["colors"]) {
     infoBody: { flex: 1 },
     goalScroll: { marginHorizontal: -SPACING.md },
     goalRow: { paddingHorizontal: SPACING.md, gap: SPACING.sm },
-    goalTile: { width: GOAL_TILE_W, minHeight: 112, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.md, padding: SPACING.md, gap: SPACING.sm, justifyContent: "space-between" },
+    goalTile: { width: GOAL_TILE_W, minHeight: 112, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.md, padding: SPACING.md, gap: SPACING.sm, justifyContent: "flex-start" },
     goalTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
     goalIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: COLORS.primaryLight, alignItems: "center", justifyContent: "center" },
     goalText: { fontSize: 15, fontWeight: "700", color: COLORS.text, lineHeight: 20 },
-    goalAddTile: { borderStyle: "dashed", alignItems: "flex-start", justifyContent: "space-between", backgroundColor: "transparent" },
+    goalAddTile: { borderStyle: "dashed", alignItems: "flex-start", justifyContent: "flex-start", backgroundColor: "transparent" },
     goalAddText: { fontSize: 14, fontWeight: "700", color: COLORS.plum },
     goalEmoji: { fontSize: 17 },
     pickLabel: { fontSize: 12, fontWeight: "700", color: COLORS.textMuted, textTransform: "uppercase", letterSpacing: 0.6 },

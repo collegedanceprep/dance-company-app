@@ -3,12 +3,13 @@ import { CdpLoader } from "@/components/CdpLoader"
 import React from "react"
 import { ScrollView, View, Text, StyleSheet, TouchableOpacity, Modal, FlatList, RefreshControl, Image, useWindowDimensions } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
-import { useState, useCallback } from "react"
+import { useState, useCallback, useMemo } from "react"
 import { useRouter } from "expo-router"
 import { CalendarDays, DollarSign, TrendingUp, Activity, Award, Users, X, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, CheckCircle, Clock, XCircle, AlertCircle } from "lucide-react-native"
 import { SPACING, RADIUS, initials } from "@/constants/theme"
 import { API_BASE } from "@/lib/config"
 import { RankMedal } from "@/components/RankMedal"
+import { AuthImage } from "@/components/AuthImage"
 import { useColors } from "@/lib/theme-context"
 import { useAdmin } from "@/lib/admin-context"
 import type { AdminBooking } from "@/lib/admin-types"
@@ -36,7 +37,7 @@ function monthLabelFromKey(key: string) {
   return new Date(Number(year), Number(month) - 1).toLocaleDateString("en-US", { month: "long", year: "numeric" })
 }
 
-function BookingItem({ booking: b }: { booking: AdminBooking }) {
+function BookingItem({ booking: b, photoUrl }: { booking: AdminBooking; photoUrl?: string | null }) {
   const COLORS = useColors()
   const styles = makeStyles(COLORS)
   const [expanded, setExpanded] = useState(false)
@@ -66,9 +67,14 @@ function BookingItem({ booking: b }: { booking: AdminBooking }) {
   return (
     <View style={styles.bookingCard}>
       <TouchableOpacity style={styles.bookingRow} onPress={() => setExpanded((v) => !v)} activeOpacity={0.7}>
+        {photoUrl ? (
+          <AuthImage path={photoUrl} style={styles.dancerPhoto} />
+        ) : (
+          <View style={[styles.dancerPhoto, styles.dancerInitials]}><Text style={styles.dancerInitialsText}>{initials(b.dancerName || b.clientEmail || "?")}</Text></View>
+        )}
         <View style={{ flex: 1 }}>
           <Text style={styles.bookingName}>{b.dancerName || b.clientEmail || "Client"}</Text>
-          <Text style={styles.bookingSub}>{b.prepMasterName} · {b.date}{b.time ? ` · ${formatTime(b.time, b.utcDatetime)}` : ""}</Text>
+          <Text style={styles.bookingSub}>{b.prepMasterName}{b.time ? ` · ${formatTime(b.time, b.utcDatetime)}` : ""}</Text>
         </View>
         <View style={[styles.badge, { backgroundColor: bg }]}><Text style={[styles.badgeText, { color: badgeColor }]}>{effectiveStatus}</Text></View>
         {expanded ? <ChevronUp size={14} color={COLORS.textMuted} /> : <ChevronDown size={14} color={COLORS.textMuted} />}
@@ -126,6 +132,21 @@ function CollapsibleGroup({ label, count, color, icon, children, defaultOpen = t
 function GroupedBookings({ bookings, statusFilter, onClearFilter }: { bookings: AdminBooking[]; statusFilter?: string | null; onClearFilter?: () => void }) {
   const COLORS = useColors()
   const styles = makeStyles(COLORS)
+
+  // Match each booking to its member: account id first, then email, then a name only one member has.
+  const { data } = useAdmin()
+  const photoFor = useMemo(() => {
+    const members = data?.members ?? []
+    const norm = (v?: string) => (v ?? "").trim().toLowerCase()
+    return (b: AdminBooking) => {
+      const sameName = members.filter((m) => norm(m.name) === norm(b.dancerName))
+      const member =
+        members.find((m) => !!b.userId && m.userId === b.userId) ??
+        members.find((m) => !!b.clientEmail && norm(m.email) === norm(b.clientEmail) && (!b.dancerName || norm(m.name) === norm(b.dancerName))) ??
+        (sameName.length === 1 ? sameName[0] : undefined)
+      return member?.photoUrl ?? null
+    }
+  }, [data?.members])
 
   function isPast(b: AdminBooking): boolean {
     const t = b.utcDatetime
@@ -200,7 +221,7 @@ function GroupedBookings({ bookings, statusFilter, onClearFilter }: { bookings: 
                 defaultOpen={false}
                 small
               >
-                {items.map((b) => <BookingItem key={b.id} booking={b} />)}
+                {items.map((b) => <BookingItem key={b.id} booking={b} photoUrl={photoFor(b)} />)}
               </CollapsibleGroup>
             ))}
           </CollapsibleGroup>
@@ -356,6 +377,7 @@ export default function AdminOverviewScreen() {
             ))}
           </View>
         </View>
+        <View style={styles.sectionDivider} />
         <View style={styles.grid}>
           <TouchableOpacity style={[styles.kpiCardThird, styles.kpiCardClickable]} onPress={() => setRevenueModalOpen(true)} activeOpacity={0.7}>
             <View style={styles.kpiHeader}><DollarSign size={14} color={COLORS.green} /><Text style={styles.kpiLabel}>Gross revenue</Text></View>
@@ -376,6 +398,7 @@ export default function AdminOverviewScreen() {
         {firstBookingLabel && (
           <Text style={styles.footnote}>*As of {firstBookingLabel}, the earliest booking on record.</Text>
         )}
+        <View style={styles.sectionDivider} />
         <View style={styles.card}>
           <View style={styles.cardHeader}><Award size={16} color={COLORS.accent} /><Text style={styles.cardTitle}>Top PrepMasters this month*</Text></View>
           {topPMs.length === 0 ? <Text style={styles.empty}>No completed sessions yet this month.</Text> : (
@@ -411,6 +434,7 @@ export default function AdminOverviewScreen() {
           )}
           <Text style={styles.footnote}>*All sessions shown are completed sessions.</Text>
         </View>
+        <View style={styles.sectionDivider} />
         <View style={styles.card}>
           <View style={styles.cardHeader}><Users size={16} color={COLORS.accent} /><Text style={styles.cardTitle}>Roster snapshot</Text></View>
           {(() => {
@@ -614,6 +638,7 @@ function makeStyles(COLORS: ReturnType<typeof useColors>) {
     safe: { flex: 1, backgroundColor: COLORS.background },
     center: { flex: 1, justifyContent: "center", alignItems: "center" },
     scroll: { padding: SPACING.md, gap: SPACING.md, paddingBottom: SPACING.xl },
+    sectionDivider: { height: 1, backgroundColor: COLORS.border },
     header: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" },
     monthNav: { flexDirection: "row", alignItems: "center", gap: 4 },
     monthNavBtn: { padding: 4 },
@@ -681,6 +706,9 @@ function makeStyles(COLORS: ReturnType<typeof useColors>) {
     bookingNotes: { borderTopWidth: 1, borderTopColor: COLORS.border, padding: SPACING.sm, backgroundColor: COLORS.background },
     notesLabel: { fontSize: 10, fontWeight: "700", color: COLORS.textMuted, letterSpacing: 0.8, marginBottom: 4 },
     notesText: { fontSize: 13, color: COLORS.text },
+    dancerPhoto: { width: 36, height: 36, borderRadius: 18, overflow: "hidden" },
+    dancerInitials: { backgroundColor: COLORS.primaryLight, alignItems: "center", justifyContent: "center" },
+    dancerInitialsText: { fontSize: 13, fontWeight: "700", color: COLORS.plum },
     bookingName: { fontSize: 14, fontWeight: "600", color: COLORS.text },
     bookingSub: { fontSize: 12, color: COLORS.textMuted, marginTop: 2 },
     badge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: RADIUS.full },

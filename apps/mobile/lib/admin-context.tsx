@@ -3,6 +3,7 @@ import { authClient } from "@/lib/auth-client"
 import type { AdminDashboard } from "@/lib/admin-types"
 
 import { API_BASE } from "@/lib/config"
+import { publishMonthStats } from "@/lib/session-widget"
 
 type AdminContextValue = {
   data: AdminDashboard | null
@@ -35,6 +36,9 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       setError(e instanceof Error ? e.message : "Something went wrong.")
     }
   }, [])
+
+  // Keep the "Dashboard" home screen widget in step with the overview
+  useEffect(() => { if (data) publishMonthStats(data.bookings ?? [], "admin") }, [data])
 
   useEffect(() => {
     refresh().finally(() => setLoading(false))

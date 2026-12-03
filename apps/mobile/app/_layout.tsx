@@ -30,6 +30,7 @@ import { useRouter, usePathname } from "expo-router"
 import { useSession, authClient } from "@/lib/auth-client"
 import { ThemeProvider, useTheme } from "@/lib/theme-context"
 import { TourProvider } from "@/lib/tour"
+import { clearSessionWidget } from "@/lib/session-widget"
 
 WebBrowser.maybeCompleteAuthSession()
 SplashScreen.preventAutoHideAsync()
@@ -48,7 +49,11 @@ function semverLt(a: string, b: string): boolean {
 const VERSION_CHECK_MIN_INTERVAL_MS = 15_000
 
 function RootLayoutInner() {
-  const { data: session } = useSession()
+  const { data: session, isPending: sessionPending, error: sessionError } = useSession()
+  // Signing out must also take the sessions off the home screen
+  useEffect(() => {
+    if (!sessionPending && !sessionError && !session) clearSessionWidget()
+  }, [session, sessionPending, sessionError])
   const { isDark } = useTheme()
   const router = useRouter()
   const pathname = usePathname()

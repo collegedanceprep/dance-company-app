@@ -25,13 +25,14 @@ import { fallbackUtcMs } from "@/lib/time-utils"
 const API = "https://app.collegedanceprep.com"
 
 const UNIVERSITIES = [
-  "Alabama","Arizona","ASU","Boise","Cincinnati","Coastal Carolina","CSU","CU Boulder",
-  "ECU","Florida","FSU","GCU","Indiana","Iowa State","Kansas State","Kansas University",
-  "Kentucky","Louisville","LSU Tiger Girls","Mississippi State","NC State","Ole Miss",
-  "Ohio State Club Team","Oklahoma","Oregon","Penn State","Pitt","Purdue","Samford",
-  "Sam Houston State","SDSU","South Carolina","TCU","Tennessee","Texas State","U Miami",
-  "UCLA","UCSB","UK","UNLV","Utah","Vanderbilt","Virginia Tech","Washington",
-  "Western Michigan","Wisconsin","WVU","Wichita State",
+  "Alabama","Arizona","ASU","Boise","Cal Baptist","Cal Poly","Cincinnati","Coastal Carolina",
+  "CSU","CU Boulder","ECU","FIU","Florida","FSU","GCU","Illinois",
+  "Indiana","Iowa State","Kansas State","Kansas University","Kentucky","Louisville","LSU Tiger Girls","Mississippi State",
+  "Missouri","NC State","Oklahoma State","Ole Miss","Ohio State Club Team","Oklahoma","Oregon","Penn State",
+  "Pitt","Purdue","Samford","Sam Houston State","San Diego","SDSU","South Carolina","TCU",
+  "Tennessee","Texas","Texas State","U Miami","UCLA","UCSB","UK","UNC",
+  "UNLV","Utah","Vanderbilt","Virginia Tech","Washington","Western Michigan","Wisconsin","WVU",
+  "Wichita State",
 ]
 // Built directly from the real per-duration prices, plus Pack hour, so this
 // list can never drift out of sync with actual pricing or omit a duration.

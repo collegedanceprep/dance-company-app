@@ -49,6 +49,15 @@ const FILES: Record<string, ImageSourcePropType> = {
   "western-michigan": require("../assets/universities/western-michigan.png"),
   "wichita-state": require("../assets/universities/wichita-state.png"),
   "wisconsin": require("../assets/universities/wisconsin.png"),
+  "california-baptist": require("../assets/universities/california-baptist.png"),
+  "cal-poly": require("../assets/universities/cal-poly.png"),
+  "fiu": require("../assets/universities/fiu.png"),
+  "illinois": require("../assets/universities/illinois.png"),
+  "missouri": require("../assets/universities/missouri.png"),
+  "oklahoma-state": require("../assets/universities/oklahoma-state.png"),
+  "san-diego": require("../assets/universities/san-diego.png"),
+  "texas": require("../assets/universities/texas.png"),
+  "north-carolina": require("../assets/universities/north-carolina.png"),
 }
 
 const BY_NAME: Record<string, string> = {
@@ -100,6 +109,17 @@ const BY_NAME: Record<string, string> = {
   "Wisconsin": "wisconsin",
   "WVU": "west-virginia",
   "Wichita State": "wichita-state",
+  "Cal Baptist": "california-baptist",
+  "Cal Poly": "cal-poly",
+  "FIU": "fiu",
+  "Illinois": "illinois",
+  "Missouri": "missouri",
+  "Oklahoma State": "oklahoma-state",
+  "San Diego": "san-diego",
+  "Texas": "texas",
+  "UNC": "north-carolina",
+  // Airtable also stores Kansas University as "KU".
+  "KU": "kansas",
 }
 
 /** Logo for a university name as stored in Airtable; undefined when we have none. */

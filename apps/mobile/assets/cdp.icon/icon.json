@@ -2,7 +2,7 @@
   "fill" : { "solid" : "srgb:0.04706,0.03922,0.07059,1.00000" },
   "groups" : [
     {
-      "layers" : [ { "image-name" : "subtitle.png", "name" : "subtitle", "glass" : false }, { "image-name" : "letters.png", "name" : "letters", "glass" : true } ],
+      "layers" : [ { "image-name" : "letters.png", "name" : "letters", "glass" : true } ],
       "blur-material" : 0.4,
       "lighting" : "individual",
       "shadow" : { "kind" : "layer-color", "opacity" : 0.6 },

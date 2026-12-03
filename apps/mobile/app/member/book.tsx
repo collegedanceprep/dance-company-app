@@ -1,4 +1,5 @@
 import { CdpLoader } from "@/components/CdpLoader"
+import { CreditTile } from "@/components/CreditTile"
 import { useEffect, useState, useCallback, useMemo } from "react"
 import { API_BASE } from "@/lib/config"
 import {
@@ -268,18 +269,12 @@ function BookingStep({
         {showPlanPicker && (
           <View style={styles.section}>
             <Text style={styles.sectionLabel}>1. Choose your credit</Text>
-            <View style={{ gap: SPACING.xs }}>
-              {activePlans.map((plan) => {
-                const active = selectedPlanId === plan.id
-                const displayCount = plan.sessions === 1 ? 1 : Math.max(0, credits)
-                return (
-                  <TouchableOpacity key={plan.id} style={[styles.planOption, active && styles.planOptionActive]} onPress={() => setSelectedPlanId(plan.id)} activeOpacity={0.7}>
-                    <Text style={[styles.planOptionName, active && { color: COLORS.plum }]}>{plan.planName}</Text>
-                    <Text style={styles.planOptionSub}>{displayCount} {displayCount === 1 ? "credit" : "credits"} remaining</Text>
-                    {active && <Check size={16} color={COLORS.accent} style={{ marginLeft: "auto" }} />}
-                  </TouchableOpacity>
-                )
-              })}
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: SPACING.xs }}>
+              {activePlans.map((plan) => (
+                <CreditTile key={plan.id} compact name={plan.planName} single={plan.sessions === 1}
+                  count={plan.sessions === 1 ? 1 : Math.max(0, credits)}
+                  selected={selectedPlanId === plan.id} onPress={() => setSelectedPlanId((id) => (id === plan.id ? null : plan.id))} />
+              ))}
             </View>
           </View>
         )}
@@ -573,10 +568,6 @@ function makeStyles(COLORS: ReturnType<typeof useColors>) {
     bookingScroll: { padding: SPACING.md, gap: SPACING.lg, paddingBottom: SPACING.lg },
     section: { gap: SPACING.sm },
     sectionLabel: { fontSize: 15, fontWeight: "700", color: COLORS.text },
-    planOption: { flexDirection: "row", alignItems: "center", gap: SPACING.sm, borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.sm, padding: SPACING.sm, backgroundColor: COLORS.surface },
-    planOptionActive: { borderColor: COLORS.plum, backgroundColor: COLORS.primaryLight },
-    planOptionName: { fontSize: 13, fontWeight: "600", color: COLORS.text },
-    planOptionSub: { fontSize: 12, color: COLORS.textMuted },
     creditBanner: { backgroundColor: COLORS.primaryLight, borderRadius: RADIUS.sm, padding: SPACING.sm },
     creditBannerText: { fontSize: 13, color: COLORS.plum },
     weekNav: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },

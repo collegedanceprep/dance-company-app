@@ -1,4 +1,5 @@
 import { CdpLoader } from "@/components/CdpLoader"
+import { AuthImage } from "@/components/AuthImage"
 import { useEffect, useState } from "react"
 import { API_BASE } from "@/lib/config"
 import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, FlatList } from "react-native"
@@ -15,6 +16,7 @@ type Child = {
   name: string
   email: string
   creditsRemaining: number
+  photoUrl?: string | null
 }
 
 export default function ChildPickerScreen() {
@@ -109,9 +111,13 @@ export default function ChildPickerScreen() {
                 activeOpacity={0.7}
                 disabled={selecting === item.userId}
               >
-                <View style={styles.avatar}>
-                  <Text style={styles.avatarText}>{item.name.charAt(0).toUpperCase()}</Text>
-                </View>
+                {item.photoUrl ? (
+                  <AuthImage path={item.photoUrl} style={styles.avatar} />
+                ) : (
+                  <View style={styles.avatar}>
+                    <Text style={styles.avatarText}>{item.name.charAt(0).toUpperCase()}</Text>
+                  </View>
+                )}
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.name, isActive && { color: COLORS.plum }]}>{item.name}</Text>
                   <Text style={styles.meta}>{item.creditsRemaining} credit{item.creditsRemaining !== 1 ? "s" : ""} remaining</Text>
