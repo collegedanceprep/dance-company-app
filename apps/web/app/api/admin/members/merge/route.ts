@@ -6,6 +6,7 @@ import { db } from "@/lib/db"
 import { user as userTable, account, session, notification, pushToken } from "@/lib/db/schema"
 import { eq, and, ne } from "drizzle-orm"
 import { appBase, TABLES } from "@/lib/airtable"
+import { mergeMemberRecords } from "@/lib/merge-member-records"
 
 // POST /api/admin/members/merge
 // Merges `fromId` into `intoId`: moves all auth methods, notifications, and
@@ -45,20 +46,7 @@ export async function POST(req: Request) {
   await db.update(userTable).set({ status: "active" }).where(eq(userTable.id, intoId))
 
   // Update Airtable: reassign any member record pointing at fromId → intoId and email
-  try {
-    const safe = fromId.replace(/'/g, "\\'")
-    const records = await appBase.list(TABLES.clients, {
-      filterByFormula: `{User ID} = '${safe}'`,
-      maxRecords: 5,
-      revalidate: 0,
-    })
-    for (const rec of records) {
-      await appBase.update(TABLES.clients, rec.id, {
-        "User ID": intoId,
-        "Email": intoUser.email,
-      })
-    }
-  } catch { /* non-fatal — admin can fix Airtable manually */ }
+  await mergeMemberRecords(fromId, intoId, intoUser.email)
 
   // Update Airtable: reassign any booking records pointing at fromId → intoId
   try {

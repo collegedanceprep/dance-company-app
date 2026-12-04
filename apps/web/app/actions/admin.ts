@@ -30,6 +30,8 @@ import {
   type AdminWorker,
   type MemberPlan,
 } from "@/lib/airtable"
+import { setCredits } from "@/lib/credits"
+import { removePlanAndCredits } from "@/lib/remove-plan"
 
 const SINGLE_SESSION_PLANS: Record<string, { name: string; price: number; sessionType: string }> = {
   "90 min": { name: "90-Min Single", price: 169, sessionType: "private-90" },
@@ -166,8 +168,6 @@ export async function addComplimentaryCredits(
     await assertAdmin()
     const sessionPlan = SINGLE_SESSION_PLANS[label]
     if (!sessionPlan) return { ok: false, error: "Invalid session label." }
-    const minuteKey = label.replace(" min", "") as keyof import("@/lib/airtable").SingleCreditsByType
-    const currentForType = member.singleCredits[minuteKey] ?? 0
     const plan = await createMemberPlan({
       userId: member.userId,
       memberEmail: member.email,
@@ -176,7 +176,7 @@ export async function addComplimentaryCredits(
       pricePaid: sessionPlan.price,
       source: "admin",
     })
-    await adminAddSingleSessionCredits(member.id, sessionPlan.sessionType, currentForType)
+    await adminAddSingleSessionCredits(member.id, sessionPlan.sessionType)
     revalidatePath("/admin")
     revalidatePath("/dashboard")
     revalidateTag(`member-${member.userId}`, "max")
@@ -210,7 +210,7 @@ export async function adminAssignPlan(
     })
 
     // Add the package's sessions as credits on the member record
-    await adminAddCredits(member.id, member.creditsRemaining, pkg.sessions)
+    await adminAddCredits(member.id, pkg.sessions)
     revalidatePath("/admin")
     revalidatePath("/dashboard")
     revalidateTag(`member-${member.userId}`, "max")
@@ -387,9 +387,7 @@ export async function adminSetSingleCredits(
     await assertAdmin()
     if (newCount < 0 || newCount > 9999) return { ok: false, error: "Invalid count." }
     const fieldMap = { "30": "Single Credits 30", "45": "Single Credits 45", "60": "Single Credits 60", "90": "Single Credits 90" } as const
-    await appBase.update<ClientFields>(TABLES.clients, memberId, {
-      [fieldMap[min]]: newCount,
-    } as Partial<ClientFields>)
+    await setCredits(memberId, fieldMap[min], newCount)
     revalidatePath("/admin")
     revalidatePath("/dashboard")
     revalidateTag(`member-${userId}`, "max")
@@ -409,6 +407,15 @@ export async function adminSetCredits(
   try {
     const adminEmail = await assertAdmin()
     if (newCredits < 0 || newCredits > 9999) return { ok: false, error: "Invalid credit amount." }
+
+    // Write the balance first, and only if it is still what the admin was
+    // looking at (a purchase or booking may have changed it since).
+    const result = await setCredits(memberId, "Credits Remaining", newCredits, currentCredits)
+    if (!result.ok) {
+      revalidatePath("/admin")
+      return { ok: false, error: `This balance changed to ${result.before} while you were editing. Refresh the page and try again.` }
+    }
+    currentCredits = result.before
 
     // If this is a manual increase, log it as a Plan record (same pattern as
     // adminAssignPlan) so it shows up in Plan history and correctly flips to
@@ -455,9 +462,6 @@ export async function adminSetCredits(
       }
     }
 
-    await appBase.update<ClientFields>(TABLES.clients, memberId, {
-      "Credits Remaining": newCredits,
-    })
     revalidatePath("/admin")
     revalidatePath("/dashboard")
     if (userId) revalidateTag(`member-${userId}`, "max")
@@ -470,19 +474,11 @@ export async function adminSetCredits(
 export async function adminRemovePlan(
   planId: string,
   memberId: string,
-  planSessions: number,
-  currentCredits: number,
   userId?: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
     await assertAdmin()
-    // Delete the plan record entirely so it stays gone after refresh
-    await appBase.destroy(TABLES.plans, planId)
-    // Deduct the plan's sessions from the member's credits (floor at 0)
-    const newCredits = Math.max(0, currentCredits - planSessions)
-    await appBase.update<ClientFields>(TABLES.clients, memberId, {
-      "Credits Remaining": newCredits,
-    })
+    await removePlanAndCredits(planId, memberId)
     revalidatePath("/admin")
     revalidatePath("/dashboard")
     if (userId) revalidateTag(`member-${userId}`, "max")

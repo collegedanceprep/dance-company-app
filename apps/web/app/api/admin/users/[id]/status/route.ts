@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { getSessionUserWithRole, isApproverEmail } from "@/lib/roles"
 import { db } from "@/lib/db"
+import { createMemberRecordOnce } from "@/lib/member-record"
 import { user as userTable, prepMasterInvite } from "@/lib/db/schema"
 import { eq } from "drizzle-orm"
 import { createNotification } from "@/app/actions/notifications"
@@ -83,14 +84,13 @@ export async function PATCH(
       ])
       const isParent = asParent.length > 0
       if (existing.length === 0 && !isParent) {
-        const created = await appBase.create<ClientFields>(TABLES.clients, {
+        const { record } = await createMemberRecordOnce(id, {
           Name: target.name,
           Email: target.email,
-          "User ID": id,
           "Credits Remaining": 0,
         })
-        // Grab parent email from the newly created record if present
-        parentEmail = (created as { fields?: ClientFields })?.fields?.["Parent Email"] ?? null
+        // Grab parent email from the record if present
+        parentEmail = record.fields["Parent Email"] ?? null
       } else if (existing.length > 0) {
         parentEmail = (existing[0] as { fields?: ClientFields })?.fields?.["Parent Email"] ?? null
         // A record can already exist with a blank Name — e.g. a dancer who

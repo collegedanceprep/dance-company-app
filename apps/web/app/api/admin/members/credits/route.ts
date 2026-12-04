@@ -3,6 +3,7 @@ import { headers } from "next/headers"
 import { auth } from "@/lib/auth"
 import { isAdminEmail } from "@/lib/roles"
 import { appBase, TABLES, type ClientFields, getActivePlanForUser, setPlanStatus, createMemberPlan } from "@/lib/airtable"
+import { setCredits } from "@/lib/credits"
 
 export async function POST(req: Request) {
   const session = await auth.api.getSession({ headers: await headers() })
@@ -23,8 +24,8 @@ export async function POST(req: Request) {
   // the web admin panel's adminAssignPlan) so it shows up in Plan history
   // and correctly flips to "Used" once the booking flow drains the pool to
   // 0 — instead of being an invisible, untraceable credit.
-  const currentCredits = member.fields["Credits Remaining"] ?? 0
-  const delta = newCredits - currentCredits
+  const { before } = await setCredits(memberId, "Credits Remaining", newCredits)
+  const delta = newCredits - before
   const userId = member.fields["User ID"]
   const memberEmail = member.fields.Email
   if (delta > 0 && userId && memberEmail) {
@@ -40,6 +41,5 @@ export async function POST(req: Request) {
     })
   }
 
-  await appBase.update<ClientFields>(TABLES.clients, memberId, { "Credits Remaining": newCredits })
   return NextResponse.json({ ok: true })
 }

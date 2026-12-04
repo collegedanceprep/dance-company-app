@@ -3,6 +3,7 @@ import { headers } from "next/headers"
 import { revalidateTag } from "next/cache"
 import { auth } from "@/lib/auth"
 import { TABLES, appBase, type BookingFields, type ClientFields, getBookedSlots, getMostRecentInactivePlanForUser, setPlanStatus, refundBookingCredit } from "@/lib/airtable"
+import { updateOpenBooking } from "@/lib/credits"
 import { getAvailabilityForEmail } from "@/app/actions/availability"
 import { slotsForDate } from "@/lib/availability"
 import { createNotification } from "@/app/actions/notifications"
@@ -86,12 +87,13 @@ export async function DELETE(
   const isPending = currentStatus === "pending"
   const within24 = !isPending && isWithin24Hours(booking.fields.Date ?? "", booking.fields.Time ?? "", pmDelTz)
 
-  await appBase.update<BookingFields>(TABLES.bookings, id, {
+  const cancelled = await updateOpenBooking(id, {
     Status: within24 ? "Cancelled (Late)" : "Cancelled",
     "Cancellation Reason": body.reason,
     "Cancelled By": "Dancer",
     ...(within24 ? { "Payable to PrepMaster": true } : {}),
   })
+  if (!cancelled) return NextResponse.json({ ok: false, error: "This booking has already been cancelled." }, { status: 409 })
 
   if (!within24) {
     const client = effectiveUserId
@@ -99,7 +101,7 @@ export async function DELETE(
       : await findClientByRecordId(profile.recordId)
     if (client) {
       const usedSingleCredit = booking.fields["Single Credit Used"] === true
-      await refundBookingCredit(client.id, client.fields, sessionType ?? "pack-hour", usedSingleCredit, effectiveUserId)
+      await refundBookingCredit(client.id, sessionType ?? "pack-hour", usedSingleCredit, effectiveUserId)
       if (!usedSingleCredit && (client.fields["Credits Remaining"] ?? 0) === 0 && effectiveUserId) {
         const inactivePlan = await getMostRecentInactivePlanForUser(effectiveUserId)
         if (inactivePlan) await setPlanStatus(inactivePlan.id, "Active").catch(() => {})
@@ -263,7 +265,9 @@ export async function PATCH(
     }
   }
 
-  await appBase.update<BookingFields>(TABLES.bookings, id, update)
+  if (!(await updateOpenBooking(id, update))) {
+    return NextResponse.json({ ok: false, error: "This booking cannot be rescheduled." }, { status: 409 })
+  }
 
   const newDate = body.date ?? booking.fields.Date ?? ""
   const newTime = body.time ?? booking.fields.Time ?? ""

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { appBase, TABLES, type BookingFields, type ClientFields, type AirtableRecord, getMostRecentInactivePlanForUser, setPlanStatus, getPrepMasters, refundBookingCredit } from "@/lib/airtable"
+import { updateOpenBooking } from "@/lib/credits"
 import { sendEmail, bookingCancelledEmail, bookingConfirmedByPmEmail, bookingDeclinedByPmEmail } from "@/lib/email"
 import { db } from "@/lib/db"
 import { user as userTable, calendarEventLink } from "@/lib/db/schema"
@@ -42,7 +43,12 @@ export async function GET(req: NextRequest) {
     }
 
     if (action === "approve") {
-      await appBase.update<BookingFields>(TABLES.bookings, bookingId, { Status: "Confirmed" })
+      if (!(await updateOpenBooking(bookingId, { Status: "Confirmed" }, { onlyFrom: "Pending" }))) {
+        return new NextResponse(
+        `<html><body style="font-family:sans-serif;padding:40px"><h2>Already processed</h2><p>This booking request has already been handled.</p></body></html>`,
+        { headers: { "Content-Type": "text/html" } }
+      )
+      }
 
       // In-app notification for dancer
       const dancerUserId = booking.fields["User ID"]
@@ -131,7 +137,12 @@ export async function GET(req: NextRequest) {
 
     if (action === "deny") {
       // "Declined" = PM-initiated denial; "Cancelled" is reserved for member-initiated cancellations
-      await appBase.update<BookingFields>(TABLES.bookings, bookingId, { Status: "Declined" })
+      if (!(await updateOpenBooking(bookingId, { Status: "Declined" }, { onlyFrom: "Pending" }))) {
+        return new NextResponse(
+        `<html><body style="font-family:sans-serif;padding:40px"><h2>Already processed</h2><p>This booking request has already been handled.</p></body></html>`,
+        { headers: { "Content-Type": "text/html" } }
+      )
+      }
 
       // Refund credit
       const userId = booking.fields["User ID"]
@@ -148,7 +159,7 @@ export async function GET(req: NextRequest) {
         if (client) {
           const sessionType = booking.fields["Session Type"] ?? "pack-hour"
           const usedSingleCredit = booking.fields["Single Credit Used"] === true
-          await refundBookingCredit(client.id, client.fields, sessionType, usedSingleCredit, userId)
+          await refundBookingCredit(client.id, sessionType, usedSingleCredit, userId)
           if (!usedSingleCredit && (client.fields["Credits Remaining"] ?? 0) === 0) {
             const inactivePlan = await getMostRecentInactivePlanForUser(userId)
             if (inactivePlan) await setPlanStatus(inactivePlan.id, "Active")

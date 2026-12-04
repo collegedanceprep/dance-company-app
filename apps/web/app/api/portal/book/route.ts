@@ -6,6 +6,7 @@ import {
   getMostRecentInactivePlanForUser, setPlanStatus,
   TABLES, appBase, type BookingFields, type ClientFields,
 } from "@/lib/airtable"
+import { adjustCredits, type CreditField } from "@/lib/credits"
 import { getAvailabilityForEmail } from "@/app/actions/availability"
 import { slotsForDate } from "@/lib/availability"
 import { createNotification } from "@/app/actions/notifications"
@@ -105,7 +106,6 @@ export async function POST(req: Request) {
   let useSingleCredit = false
   let clientRecordId: string | null = null
   let creditFieldUsed: keyof ClientFields = "Credits Remaining"
-  let creditValueBeforeDeduction = 0
 
   if (!dancer?.id) {
     return NextResponse.json({ ok: false, error: "Member not found." }, { status: 404 })
@@ -142,12 +142,15 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: `${dancerDisplayName} doesn't have enough credits for this session. Ask them to purchase more credits in the app before booking.` }, { status: 422 })
   }
 
+  async function outOfCredits() {
+    await db.delete(bookingAttemptLock).where(eq(bookingAttemptLock.id, lockId)).catch(() => {})
+    return NextResponse.json({ ok: false, error: `${dancerDisplayName} doesn't have enough credits for this session. Ask them to purchase more credits in the app before booking.` }, { status: 422 })
+  }
+
   clientRecordId = clientRecord.id
-  creditValueBeforeDeduction = availableCredits
   if (useSingleCredit && singleField) {
     creditFieldUsed = singleField
-    const newVal = Math.round((availableCredits - 1) * 100) / 100
-    await appBase.update<ClientFields>(TABLES.clients, clientRecord.id, { [singleField]: newVal } as Partial<ClientFields>)
+    if (!(await adjustCredits(clientRecord.id, singleField as CreditField, -1))) return outOfCredits()
     // Mark one matching Active single-session plan "Used" — same fix as the
     // member-initiated booking routes (see app/api/booking/create/route.ts).
     const minLabel = (sessionType ?? "").replace("private-", "")
@@ -159,10 +162,9 @@ export async function POST(req: Request) {
     const matchingPlan = activePlanRecs.find((p) => ((p as { fields?: { "Plan Name"?: string } }).fields?.["Plan Name"] ?? "").toLowerCase().includes(minLabel)) ?? activePlanRecs[0]
     if (matchingPlan) await setPlanStatus(matchingPlan.id, "Used").catch(() => {})
   } else {
-    const newCredits = Math.round((availableCredits - creditCost) * 100) / 100
-    await appBase.update(TABLES.clients, clientRecord.id, {
-      "Credits Remaining": newCredits,
-    })
+    const spent = await adjustCredits(clientRecord.id, "Credits Remaining", -creditCost)
+    if (!spent) return outOfCredits()
+    const newCredits = spent.after
     if (newCredits <= 0) {
       const planToMark = await getMostRecentInactivePlanForUser(dancer.id).catch(() => null)
       // If they still have an Active plan, mark it Used; otherwise mark the most recent active-status plan
@@ -197,9 +199,7 @@ export async function POST(req: Request) {
   } catch (err) {
     // Booking creation failed — refund the credit so the member isn't charged
     if (clientRecordId) {
-      await appBase.update<ClientFields>(TABLES.clients, clientRecordId, {
-        [creditFieldUsed]: creditValueBeforeDeduction,
-      } as Partial<ClientFields>).catch(() => {})
+      await adjustCredits(clientRecordId, creditFieldUsed as CreditField, effectiveCreditCost).catch((e) => console.error("[credits] rollback failed", clientRecordId, creditFieldUsed, effectiveCreditCost, e))
     }
     await db.delete(bookingAttemptLock).where(eq(bookingAttemptLock.id, lockId)).catch(() => {})
     return NextResponse.json({ ok: false, error: "Failed to create booking. The credit has been refunded." })

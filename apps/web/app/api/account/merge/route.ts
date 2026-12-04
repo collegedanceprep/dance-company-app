@@ -2,7 +2,7 @@ import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { user as userTable, account, notification, pushToken } from "@/lib/db/schema"
 import { eq } from "drizzle-orm"
-import { appBase, TABLES } from "@/lib/airtable"
+import { mergeMemberRecords } from "@/lib/merge-member-records"
 import { auth } from "@/lib/auth"
 import { headers } from "next/headers"
 
@@ -46,21 +46,8 @@ export async function POST(req: Request) {
   await db.update(pushToken).set({ userId: intoId }).where(eq(pushToken.userId, fromId))
 
   // Update Airtable
-  try {
-    const [intoUser] = await db.select({ email: userTable.email }).from(userTable).where(eq(userTable.id, intoId)).limit(1)
-    const safe = fromId.replace(/'/g, "\\'")
-    const records = await appBase.list(TABLES.clients, {
-      filterByFormula: `{User ID} = '${safe}'`,
-      maxRecords: 5,
-      revalidate: 0,
-    })
-    for (const rec of records) {
-      await appBase.update(TABLES.clients, rec.id, {
-        "User ID": intoId,
-        "Email": intoUser?.email ?? session.user.email,
-      })
-    }
-  } catch { /* non-fatal */ }
+  const [intoUser] = await db.select({ email: userTable.email }).from(userTable).where(eq(userTable.id, intoId)).limit(1)
+  await mergeMemberRecords(fromId, intoId, intoUser?.email ?? session.user.email)
 
   // Delete source user
   await db.delete(userTable).where(eq(userTable.id, fromId))

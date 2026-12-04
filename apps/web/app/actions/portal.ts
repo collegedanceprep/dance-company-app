@@ -3,6 +3,8 @@
 import { revalidatePath, revalidateTag } from "next/cache"
 import { getSessionUserWithRole } from "@/lib/roles"
 import { TABLES, appBase, getPrepMasterByEmail, getBookedSlots, getMostRecentInactivePlanForUser, setPlanStatus, type BookingFields, type ClientFields } from "@/lib/airtable"
+import { refundBookingCredit } from "@/lib/airtable"
+import { updateOpenBooking } from "@/lib/credits"
 import { getRecipientTimezone } from "@/lib/profile-core"
 import { sendEmail, bookingUpdatedEmail, bookingCancelledEmail, bookingConfirmedByPmEmail, bookingDeclinedByPmEmail } from "@/lib/email"
 import { createNotification } from "@/app/actions/notifications"
@@ -369,13 +371,13 @@ export async function declineBooking(
     }
 
     // Full booking decline (no prior reschedule) — refund credit
-    await appBase.update<BookingFields>(TABLES.bookings, bookingId, {
+    const declined = await updateOpenBooking(bookingId, {
       Status: "Declined",
       "Is Reschedule": false,
       "Decline Reason": reason,
     })
+    if (!declined) return { ok: false, error: "This booking has already been cancelled." }
 
-    const SESSION_CREDIT_COST: Record<string, number> = { "pack-hour": 1, "private-60": 1, "private-45": 0.75, "private-30": 0.5, "private-90": 1.5 }
     if (dancerUserId) {
       const safeId = dancerUserId.replace(/'/g, "\\'")
       const clientRecords = await appBase.list<ClientFields>(TABLES.clients, {
@@ -386,13 +388,11 @@ export async function declineBooking(
       const client = clientRecords[0]
       if (client) {
         const sessionType = booking.fields["Session Type"] ?? "private-60"
-        const creditRefund = SESSION_CREDIT_COST[sessionType] ?? 1
+        const usedSingleCredit = booking.fields["Single Credit Used"] === true
         const current = client.fields["Credits Remaining"] ?? 0
-        await appBase.update<ClientFields>(TABLES.clients, client.id, {
-          "Credits Remaining": Math.round((current + creditRefund) * 100) / 100,
-        })
+        await refundBookingCredit(client.id, sessionType, usedSingleCredit, dancerUserId)
         // Reactivate the most-recently-used plan if credits were at zero
-        if (current === 0) {
+        if (!usedSingleCredit && current === 0) {
           const inactivePlan = await getMostRecentInactivePlanForUser(dancerUserId)
           if (inactivePlan) await setPlanStatus(inactivePlan.id, "Active")
         }
@@ -472,11 +472,12 @@ export async function cancelBookingAsPrepMaster(
     const dancerUserId = booking["User ID"]
     const dancerEmail = booking["Client Email"]
 
-    await appBase.update<BookingFields>(TABLES.bookings, bookingId, {
+    const cancelled = await updateOpenBooking(bookingId, {
       Status: "Cancelled",
       "Cancellation Reason": reason,
       "Cancelled By": "PrepMaster",
     })
+    if (!cancelled) return { ok: false, error: "This booking has already been cancelled." }
 
     const dateLabel = fmtDate(dateStr)
     const utcCancel = etToUtcIso(dateStr, timeStr, COMPANY_TZ)
@@ -491,14 +492,11 @@ export async function cancelBookingAsPrepMaster(
       })
       const client = clientRecords[0]
       if (client) {
-        const SESSION_CREDIT_COST: Record<string, number> = { "pack-hour": 1, "private-60": 1, "private-45": 0.75, "private-30": 0.5, "private-90": 1.5 }
         const sessionType = (booking["Session Type"] as string) ?? "private-60"
-        const creditRefund = SESSION_CREDIT_COST[sessionType] ?? 1
+        const usedSingleCredit = booking["Single Credit Used"] === true
         const current = client.fields["Credits Remaining"] ?? 0
-        await appBase.update<ClientFields>(TABLES.clients, client.id, {
-          "Credits Remaining": Math.round((current + creditRefund) * 100) / 100,
-        })
-        if (current === 0) {
+        await refundBookingCredit(client.id, sessionType, usedSingleCredit, dancerUserId)
+        if (!usedSingleCredit && current === 0) {
           const inactivePlan = await getMostRecentInactivePlanForUser(dancerUserId)
           if (inactivePlan) await setPlanStatus(inactivePlan.id, "Active").catch(() => {})
         }

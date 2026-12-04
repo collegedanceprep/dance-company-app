@@ -3,6 +3,7 @@ import { headers } from "next/headers"
 import { revalidateTag } from "next/cache"
 import { auth } from "@/lib/auth"
 import { getPrepMasterByEmail, TABLES, appBase, getMostRecentInactivePlanForUser, setPlanStatus, refundBookingCredit, getBookedSlots, type BookingFields, type ClientFields } from "@/lib/airtable"
+import { updateOpenBooking } from "@/lib/credits"
 import { getAvailabilityForEmail } from "@/app/actions/availability"
 import { slotsForDate } from "@/lib/availability"
 import { createNotification } from "@/app/actions/notifications"
@@ -55,13 +56,14 @@ export async function PATCH(
   const body = await req.json() as { date?: string; time?: string; prepMasterNotes?: string; action?: "confirm" | "decline" | "cancel"; declineReason?: string; cancellationReason?: string; rescheduleAction?: "revert" | "cancel" }
 
   if (body.action === "confirm") {
-    await appBase.update<BookingFields>(TABLES.bookings, id, {
+    const confirmed = await updateOpenBooking(id, {
       Status: "Confirmed",
       "Is Reschedule": false,
       "Original Date": "",
       "Original Time": "",
       "Original UTC Datetime": "",
     })
+    if (!confirmed) return NextResponse.json({ ok: false, error: "This booking has already been cancelled." }, { status: 409 })
     revalidateTag(`portal-${session.user.email}`)
     const dancerUserId = booking.fields["User ID"]
     if (dancerUserId) {
@@ -165,7 +167,7 @@ export async function PATCH(
       const origDate = booking.fields["Original Date"] ?? booking.fields.Date ?? ""
       const origTime = booking.fields["Original Time"] ?? booking.fields.Time ?? ""
       const origUtc = booking.fields["Original UTC Datetime"] ?? booking.fields["UTC Datetime"] ?? ""
-      await appBase.update<BookingFields>(TABLES.bookings, id, {
+      const reverted = await updateOpenBooking(id, {
         Status: "Confirmed",
         "Is Reschedule": false,
         Date: origDate,
@@ -176,6 +178,7 @@ export async function PATCH(
         "Original UTC Datetime": "",
         ...(body.declineReason ? { "Decline Reason": body.declineReason } : {}),
       })
+      if (!reverted) return NextResponse.json({ ok: false, error: "This booking has already been cancelled." }, { status: 409 })
       revalidateTag(`portal-${session.user.email}`)
       if (dancerUserId) {
         revalidateTag(`member-${dancerUserId}`)
@@ -218,11 +221,12 @@ export async function PATCH(
     }
 
     // Full booking decline (no prior reschedule) — refund credit
-    await appBase.update<BookingFields>(TABLES.bookings, id, {
+    const declined = await updateOpenBooking(id, {
       Status: "Declined",
       "Is Reschedule": false,
       "Decline Reason": body.declineReason.trim(),
     })
+    if (!declined) return NextResponse.json({ ok: false, error: "This booking has already been cancelled." }, { status: 409 })
     revalidateTag(`portal-${session.user.email}`)
 
     if (dancerUserId) {
@@ -236,7 +240,7 @@ export async function PATCH(
       if (client) {
         const sessionType = booking.fields["Session Type"] ?? "private-60"
         const usedSingleCredit = booking.fields["Single Credit Used"] === true
-        await refundBookingCredit(client.id, client.fields, sessionType, usedSingleCredit, dancerUserId)
+        await refundBookingCredit(client.id, sessionType, usedSingleCredit, dancerUserId)
         if (!usedSingleCredit && (client.fields["Credits Remaining"] ?? 0) === 0) {
           const inactivePlan = await getMostRecentInactivePlanForUser(dancerUserId)
           if (inactivePlan) await setPlanStatus(inactivePlan.id, "Active").catch(() => {})
@@ -298,11 +302,12 @@ export async function PATCH(
     const dancerUserId = booking.fields["User ID"]
     const dancerEmail = booking.fields["Client Email"]
 
-    await appBase.update<BookingFields>(TABLES.bookings, id, {
+    const cancelled = await updateOpenBooking(id, {
       Status: "Cancelled",
       "Cancellation Reason": body.cancellationReason,
       "Cancelled By": "PrepMaster",
     })
+    if (!cancelled) return NextResponse.json({ ok: false, error: "This booking has already been cancelled." }, { status: 409 })
 
     // PM cancellation always refunds the member's credit
     if (dancerUserId) {
@@ -316,7 +321,7 @@ export async function PATCH(
       if (client) {
         const sessionType = booking.fields["Session Type"] ?? "private-60"
         const usedSingleCredit = booking.fields["Single Credit Used"] === true
-        await refundBookingCredit(client.id, client.fields, sessionType, usedSingleCredit, dancerUserId)
+        await refundBookingCredit(client.id, sessionType, usedSingleCredit, dancerUserId)
         if (!usedSingleCredit && (client.fields["Credits Remaining"] ?? 0) === 0) {
           const inactivePlan = await getMostRecentInactivePlanForUser(dancerUserId)
           if (inactivePlan) await setPlanStatus(inactivePlan.id, "Active")

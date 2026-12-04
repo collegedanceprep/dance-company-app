@@ -18,6 +18,7 @@ import {
   type BookingFields,
   type ClientFields,
 } from "@/lib/airtable"
+import { adjustCredits, updateOpenBooking, type CreditField } from "@/lib/credits"
 import { sendSms } from "@/lib/sms"
 import { createNotification } from "@/app/actions/notifications"
 import { createCalendarEvent, getCalendarBusySlots } from "@/lib/google-calendar"
@@ -136,12 +137,13 @@ export async function cancelBooking(
     const isPending = cancelStatus === "pending"
     const within24 = !isPending && isWithin24Hours(booking.fields.Date ?? "", booking.fields.Time ?? "", pmCancelTz)
 
-    await appBase.update<BookingFields>(TABLES.bookings, bookingId, {
+    const cancelled = await updateOpenBooking(bookingId, {
       Status: within24 ? "Cancelled (Late)" : "Cancelled",
       "Cancellation Reason": cancellationReason.trim(),
       "Cancelled By": "Dancer",
       ...(within24 ? { "Payable to PrepMaster": true } : {}),
     })
+    if (!cancelled) return { ok: false, error: "This booking has already been cancelled." }
 
     // Refund credit only when cancelled outside the 24-hour window
     if (!within24) {
@@ -151,7 +153,7 @@ export async function cancelBooking(
       if (client) {
         const sessionType = booking.fields["Session Type"] ?? "private-60"
         const usedSingleCredit = booking.fields["Single Credit Used"] === true
-        await refundBookingCredit(client.id, client.fields, sessionType, usedSingleCredit, effectiveUserId)
+        await refundBookingCredit(client.id, sessionType, usedSingleCredit, effectiveUserId)
 
         // If pack credits were at 0, reactivate the most recently expired plan
         if (!usedSingleCredit && (client.fields["Credits Remaining"] ?? 0) === 0) {
@@ -275,7 +277,7 @@ export async function rescheduleBooking(
     // Compute UTC now so we can store it and use it for notifications
     const utcForReschedule = etToUtcIso(newDate, newTime, pmReschTz)
 
-    await appBase.update<BookingFields>(TABLES.bookings, bookingId, {
+    const moved = await updateOpenBooking(bookingId, {
       Date: newDate,
       Time: newTime,
       Status: "Pending",
@@ -287,6 +289,7 @@ export async function rescheduleBooking(
       // Keep UTC Datetime in sync — mobile app uses this field for display
       ...(utcForReschedule ? { "UTC Datetime": utcForReschedule } : {}),
     })
+    if (!moved) return { ok: false, error: "This booking cannot be rescheduled." }
     const [memberReschRow] = await db.select({ timezone: userTable.timezone }).from(userTable).where(eq(userTable.id, effectiveUserId)).limit(1)
     const memberReschTz = memberReschRow?.timezone ?? null
     const memberReschLabel = utcForReschedule ? fmtTimeForNotif(utcForReschedule, pmReschTz, memberReschTz) : fmtTime(newTime)
@@ -455,11 +458,13 @@ export async function createBooking(input: {
 
     // Deduct credit before creating the booking record; rollback on failure.
     const utcForCreate = etToUtcIso(input.date, input.time, pmTz)
-    const newCredits = Math.round((credits - creditCost) * 100) / 100
-    await appBase.update<ClientFields>(TABLES.clients, client.id, useSingleCredit && singleField
-      ? { [singleField]: newCredits } as Partial<ClientFields>
-      : { "Credits Remaining": newCredits }
-    )
+    const creditField = (useSingleCredit && singleField ? singleField : "Credits Remaining") as CreditField
+    const spent = await adjustCredits(client.id, creditField, -creditCost)
+    if (!spent) {
+      await db.delete(bookingAttemptLock).where(eq(bookingAttemptLock.id, lockId)).catch(() => {})
+      return { ok: false, error: "NO_CREDITS" }
+    }
+    const newCredits = spent.after
 
     let record: Awaited<ReturnType<typeof appBase.create<BookingFields>>>
     try {
@@ -477,10 +482,7 @@ export async function createBooking(input: {
         "Booked By": "member",
       })
     } catch (err) {
-      const rollback = useSingleCredit && singleField
-        ? { [singleField]: credits } as Partial<ClientFields>
-        : { "Credits Remaining": credits }
-      await appBase.update<ClientFields>(TABLES.clients, client.id, rollback).catch(() => {})
+      await adjustCredits(client.id, creditField, creditCost).catch((e) => console.error("[credits] rollback failed", client.id, creditField, creditCost, e))
       await db.delete(bookingAttemptLock).where(eq(bookingAttemptLock.id, lockId)).catch(() => {})
       return { ok: false, error: "Failed to create booking. Your credit has been refunded." }
     }
@@ -489,7 +491,7 @@ export async function createBooking(input: {
     // - Single-session credit consumed (1→0): find matching active single plan by session type name
     // - Single-session plans (sessions=1) with planId: mark immediately
     // - Pack plans: mark when credits hit 0
-    if (useSingleCredit && newCredits === 0) {
+    if (useSingleCredit) {
       const minLabel = input.sessionType?.replace("private-", "") ?? ""
       const userPlans = await getPlansForUser(effectiveUserId)
       const matchingPlan = userPlans.find(

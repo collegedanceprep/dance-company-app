@@ -7,6 +7,7 @@ import { db } from "@/lib/db"
 import { user as userTable, creditAdjustment } from "@/lib/db/schema"
 import { eq } from "drizzle-orm"
 import { appBase, TABLES, type ClientFields, type BookingFields, type PlanFields } from "@/lib/airtable"
+import { adjustCredits } from "@/lib/credits"
 
 // POST /api/admin/members/convert-to-parent
 //
@@ -88,15 +89,14 @@ export async function POST(req: Request) {
     const phantomSingle90 = phantom.fields["Single Credits 90"] ?? 0
 
     if (phantomPack > 0 || phantomSingle30 > 0 || phantomSingle45 > 0 || phantomSingle60 > 0 || phantomSingle90 > 0) {
-      const childPack = child.fields["Credits Remaining"] ?? 0
-      const newPack = childPack + phantomPack
-      await appBase.update<ClientFields>(TABLES.clients, child.id, {
-        "Credits Remaining": newPack,
-        "Single Credits 30": (child.fields["Single Credits 30"] ?? 0) + phantomSingle30,
-        "Single Credits 45": (child.fields["Single Credits 45"] ?? 0) + phantomSingle45,
-        "Single Credits 60": (child.fields["Single Credits 60"] ?? 0) + phantomSingle60,
-        "Single Credits 90": (child.fields["Single Credits 90"] ?? 0) + phantomSingle90,
-      })
+      const moves = [
+        ["Single Credits 30", phantomSingle30], ["Single Credits 45", phantomSingle45],
+        ["Single Credits 60", phantomSingle60], ["Single Credits 90", phantomSingle90],
+      ] as const
+      for (const [field, amount] of moves) if (amount > 0) await adjustCredits(child.id, field, amount)
+      const pack = await adjustCredits(child.id, "Credits Remaining", phantomPack)
+      const childPack = pack?.before ?? 0
+      const newPack = pack?.after ?? childPack
 
       if (phantomPack > 0) {
         const id = randomUUID()

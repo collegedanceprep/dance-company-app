@@ -1,5 +1,5 @@
 import { revalidateTag } from "next/cache"
-import { sql, eq } from "drizzle-orm"
+import { eq } from "drizzle-orm"
 import type Stripe from "stripe"
 import {
   TABLES,
@@ -11,14 +11,9 @@ import { PACKAGES, PACK_PROMO, promoBonusCredits } from "@cdp/core"
 import { createNotification } from "@/app/actions/notifications"
 import { sendEmail, purchaseReceiptEmail } from "@/lib/email"
 import { db } from "@/lib/db"
+import { adjustCredits, type CreditField } from "@/lib/credits"
+import { createMemberRecordOnce } from "@/lib/member-record"
 import { stripeWebhookProcessed } from "@/lib/db/schema"
-
-// Stable 32-bit hash of a string → safe Postgres bigint for advisory locks
-function advisoryLockKey(s: string): number {
-  let h = 0
-  for (let i = 0; i < s.length; i++) h = (Math.imul(31, h) + s.charCodeAt(i)) | 0
-  return h
-}
 
 /**
  * Grants credits/plan for a completed Stripe Checkout session. Idempotent —
@@ -42,11 +37,12 @@ export async function fulfillCheckoutSession(
   // webhook. A Postgres unique insert atomically claims this session; whichever
   // caller loses the race just returns early.
   const stripeSessionId = session.id
-  try {
-    await db.insert(stripeWebhookProcessed).values({ stripeSessionId, userId })
-  } catch {
-    return { fulfilled: true, alreadyProcessed: true }
-  }
+  // A database error here must throw (so Stripe retries). Only a real "already
+  // claimed" may be treated as done, otherwise a paid purchase is dropped.
+  const claimed = await db.insert(stripeWebhookProcessed).values({ stripeSessionId, userId })
+    .onConflictDoNothing()
+    .returning({ id: stripeWebhookProcessed.stripeSessionId })
+  if (claimed.length === 0) return { fulfilled: true, alreadyProcessed: true }
 
   // The claim row above only proves no one ELSE is fulfilling this session —
   // it must not also mean "fulfillment is guaranteed to finish." If anything
@@ -89,6 +85,7 @@ export async function fulfillCheckoutSession(
   let client = (await appBase.list<ClientFields>(TABLES.clients, {
     filterByFormula: `{User ID} = '${safeId}'`,
     maxRecords: 1,
+    revalidate: 0,
   }))[0]
 
   if (!client && userEmail) {
@@ -131,12 +128,11 @@ export async function fulfillCheckoutSession(
     if (byEmail) {
       client = byEmail
     } else {
-      client = await appBase.create<ClientFields>(TABLES.clients, {
+      client = (await createMemberRecordOnce(userId, {
         Name: userEmail.split("@")[0],
         Email: userEmail,
-        "User ID": userId,
         "Credits Remaining": 0,
-      })
+      })).record
     }
   }
 
@@ -144,54 +140,17 @@ export async function fulfillCheckoutSession(
   const effectiveUserId = client?.fields["User ID"] || userId
   const effectiveEmail = client?.fields.Email || userEmail || ""
 
-  // For single sessions, write to the type-specific field so the booking route
-  // can enforce session-type locking. For packs, write to Credits Remaining.
-  // Serialize concurrent webhooks for the same user with a Postgres advisory lock
-  // so two rapid purchases don't both read the same stale value and both write +1.
-  const singleField = sessionType ? SINGLE_CREDIT_FIELD_MAP[sessionType] : undefined
-  let newBalance: number
-  const lockKey = advisoryLockKey(effectiveUserId)
-  await db.execute(sql`SELECT pg_advisory_lock(${lockKey}::bigint)`)
-  try {
-    if (client) {
-      // Re-fetch the record inside the lock to get the latest value. Must
-      // bypass the fetch cache (revalidate: 0) — without it, rapid repeat
-      // purchases within the same cache window all read the same stale
-      // cached balance and stomp each other's increments instead of
-      // stacking, silently losing paid-for credits.
-      const fresh = (await appBase.list<ClientFields>(TABLES.clients, {
-        filterByFormula: `{User ID} = '${effectiveUserId.replace(/'/g, "\\'")}'`,
-        maxRecords: 1,
-        revalidate: 0,
-      }))[0] ?? client
+  // Never report success without somewhere to put the credits.
+  if (!client) throw new Error(`No member record to credit for checkout ${stripeSessionId}`)
 
-      if (itemType !== "pack" && singleField) {
-        const priorSingle = (fresh.fields[singleField] as number | undefined) ?? 0
-        newBalance = priorSingle + 1
-        await appBase.update<ClientFields>(TABLES.clients, fresh.id, {
-          [singleField]: newBalance,
-        } as Partial<ClientFields>)
-      } else {
-        const priorBalance = fresh.fields["Credits Remaining"] ?? 0
-        newBalance = Math.round((priorBalance + creditAmount) * 100) / 100
-        await appBase.update<ClientFields>(TABLES.clients, fresh.id, {
-          "Credits Remaining": newBalance,
-        })
-      }
-    } else {
-      newBalance = creditAmount
-    }
-  } finally {
-    await db.execute(sql`SELECT pg_advisory_unlock(${lockKey}::bigint)`)
-  }
-
-  // Create a Plan record in Airtable with the correct expiry
   const planName =
     itemType === "pack"
       ? `${rawCount}-Pack${bonusCredits > 0 ? ` + ${bonusCredits} free (${PACK_PROMO.label})` : ""}`
       : `Single ${sessionType?.replace("private-", "")}min`
 
-  await createMemberPlan({
+  // Plan first, credits second: if either step fails, nothing is left granted
+  // and Stripe's retry can safely start over.
+  const plan = await createMemberPlan({
     userId: effectiveUserId,
     memberEmail: effectiveEmail,
     planName,
@@ -202,6 +161,20 @@ export async function fulfillCheckoutSession(
     ...(matchedPackage?.expiryDays != null ? { expiryDays: matchedPackage.expiryDays } : {}),
   })
 
+  // Single sessions go to their own length's balance; packs to pack credits.
+  const singleField = itemType !== "pack" && sessionType ? SINGLE_CREDIT_FIELD_MAP[sessionType] : undefined
+  let newBalance: number
+  try {
+    const result = await adjustCredits(client.id, (singleField ?? "Credits Remaining") as CreditField, singleField ? 1 : creditAmount)
+    newBalance = result!.after
+  } catch (err) {
+    await appBase.destroy(TABLES.plans, plan.id).catch((e) => console.error("[fulfillCheckoutSession] orphan plan", plan.id, e))
+    throw err
+  }
+
+  // The credits are granted. Nothing below may throw, or the claim would be
+  // released and a retry would grant them a second time.
+  try {
   // Bust the member's cached dashboard/profile data so the new credits show immediately
   revalidateTag(`member-${effectiveUserId}`, { expire: 0 })
   if (effectiveUserId !== userId) revalidateTag(`member-${userId}`, { expire: 0 })
@@ -229,6 +202,10 @@ export async function fulfillCheckoutSession(
     const parentCC = (client?.fields?.["Parent Email"] as string | undefined) ?? undefined
     const { subject, html } = purchaseReceiptEmail({ memberName, planName, creditAmount, bonusCredits, pricePaid, newBalance })
     sendEmail({ to: userEmail, cc: parentCC, subject, html }).catch(() => {})
+  }
+
+  } catch (err) {
+    console.error("[fulfillCheckoutSession] credits granted, but a follow-up step failed", stripeSessionId, err)
   }
 
   return { fulfilled: true, alreadyProcessed: false }

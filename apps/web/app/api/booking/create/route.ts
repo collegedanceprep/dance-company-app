@@ -12,6 +12,7 @@ import {
   type BookingFields,
   type ClientFields,
 } from "@/lib/airtable"
+import { adjustCredits, type CreditField } from "@/lib/credits"
 import { getAvailabilityForEmail } from "@/app/actions/availability"
 import { slotsForDate } from "@/lib/availability"
 import { createNotification } from "@/app/actions/notifications"
@@ -154,16 +155,13 @@ export async function POST(req: Request) {
 
   // Deduct credit before creating the booking so a booking is never created
   // without a corresponding credit deduction.
-  const newCredits = Math.round((credits - creditCost) * 100) / 100
-  if (useSingleCredit && singleField) {
-    await appBase.update<ClientFields>(TABLES.clients, profile.recordId, {
-      [singleField]: newCredits,
-    } as Partial<ClientFields>)
-  } else {
-    await appBase.update<ClientFields>(TABLES.clients, profile.recordId, {
-      "Credits Remaining": newCredits,
-    })
+  const creditField = (useSingleCredit && singleField ? singleField : "Credits Remaining") as CreditField
+  const spent = await adjustCredits(profile.recordId, creditField, -creditCost)
+  if (!spent) {
+    await db.delete(bookingAttemptLock).where(eq(bookingAttemptLock.id, lockId)).catch(() => {})
+    return NextResponse.json({ ok: false, error: "NO_CREDITS" })
   }
+  const newCredits = spent.after
 
   // Create booking — rollback the credit deduction if this fails
   let record: Awaited<ReturnType<typeof appBase.create<BookingFields>>>
@@ -183,15 +181,7 @@ export async function POST(req: Request) {
     })
   } catch (err) {
     // Booking creation failed — refund the credit so the member is not charged
-    if (useSingleCredit && singleField) {
-      await appBase.update<ClientFields>(TABLES.clients, profile.recordId, {
-        [singleField]: singleCreditsForType,
-      } as Partial<ClientFields>).catch(() => {})
-    } else {
-      await appBase.update<ClientFields>(TABLES.clients, profile.recordId, {
-        "Credits Remaining": profile.creditsRemaining,
-      }).catch(() => {})
-    }
+    await adjustCredits(profile.recordId, creditField, creditCost).catch((e) => console.error("[credits] rollback failed", profile.recordId, creditField, creditCost, e))
     await db.delete(bookingAttemptLock).where(eq(bookingAttemptLock.id, lockId)).catch(() => {})
     return NextResponse.json({ ok: false, error: "Failed to create booking. Your credit has been refunded." })
   }

@@ -1,3 +1,4 @@
+import { adjustCredits, type CreditField } from "@/lib/credits"
 import "server-only"
 
 // Airtable backend client — single base ("CDP Payroll", AIRTABLE_BASE_ID).
@@ -817,14 +818,8 @@ export async function getWorkerById(workerId: string): Promise<PrepMaster | null
   }
 }
 
-export async function adminAddCredits(
-  memberId: string,
-  currentCredits: number,
-  creditsToAdd: number,
-): Promise<void> {
-  await update<ClientFields>(TABLES.clients, memberId, {
-    "Credits Remaining": currentCredits + creditsToAdd,
-  })
+export async function adminAddCredits(memberId: string, creditsToAdd: number): Promise<void> {
+  await adjustCredits(memberId, "Credits Remaining", creditsToAdd)
 }
 
 export const SINGLE_CREDIT_FIELD: Record<string, keyof ClientFields> = {
@@ -841,25 +836,17 @@ export const SESSION_CREDIT_COST: Record<string, number> = {
 /** Refund a credit to whichever pool (single or pack) the booking originally charged. */
 export async function refundBookingCredit(
   clientId: string,
-  clientFields: ClientFields,
   sessionType: string,
   usedSingleCredit: boolean,
   userId?: string,
 ): Promise<void> {
-  // Always add to the LIVE balance. The balance a caller passes in may come from
-  // a cached read (up to 15–30s old, longer on quiet routes), and refunding on
-  // top of a stale balance silently overwrites credits bought in the meantime.
-  const live = await get<ClientFields>(TABLES.clients, clientId, 0).catch(() => null)
-  if (live) clientFields = live.fields
   if (usedSingleCredit) {
     const field = SINGLE_CREDIT_FIELD[sessionType]
     if (!field) {
       console.error(`[refundBookingCredit] ERROR: usedSingleCredit=true but sessionType="${sessionType}" has no single-credit field — no refund issued. clientId=${clientId}`)
       return
     }
-    const current = (clientFields[field] as number | undefined) ?? 0
-    console.log(`[refundBookingCredit] Single credit refund: clientId=${clientId} field="${field}" ${current} → ${current + 1}`)
-    await update<ClientFields>(TABLES.clients, clientId, { [field]: current + 1 } as Partial<ClientFields>)
+    await adjustCredits(clientId, field as CreditField, 1)
     if (userId) {
       const minLabel = sessionType.replace("private-", "")
       const plans = await getPlansForUser(userId)
@@ -877,22 +864,13 @@ export async function refundBookingCredit(
     return
   }
   const creditRefund = SESSION_CREDIT_COST[sessionType] ?? 1
-  const current = clientFields["Credits Remaining"] ?? 0
-  const newTotal = Math.round((current + creditRefund) * 100) / 100
-  console.log(`[refundBookingCredit] Pack credit refund: clientId=${clientId} sessionType=${sessionType} ${current} → ${newTotal} (+${creditRefund})`)
-  await update<ClientFields>(TABLES.clients, clientId, {
-    "Credits Remaining": newTotal,
-  })
+  await adjustCredits(clientId, "Credits Remaining", creditRefund)
 }
 
-export async function adminAddSingleSessionCredits(
-  memberId: string,
-  sessionType: string,
-  current: number,
-): Promise<void> {
+export async function adminAddSingleSessionCredits(memberId: string, sessionType: string): Promise<void> {
   const field = SINGLE_CREDIT_FIELD[sessionType]
   if (!field) throw new Error(`Unknown session type: ${sessionType}`)
-  await update<ClientFields>(TABLES.clients, memberId, { [field]: current + 1 } as Partial<ClientFields>)
+  await adjustCredits(memberId, field as CreditField, 1)
 }
 
 export async function adminCreateMember(fields: {

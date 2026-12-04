@@ -10,6 +10,7 @@ import {
   type BookingFields,
   type ClientFields,
 } from "@/lib/airtable"
+import { adjustCredits, type CreditField } from "@/lib/credits"
 import { getAvailabilityForEmail } from "@/app/actions/availability"
 import { slotsForDate } from "@/lib/availability"
 import { createNotification } from "@/app/actions/notifications"
@@ -116,12 +117,13 @@ export async function createConfirmedBooking(input: CreateConfirmedBookingInput)
     return { ok: false, error: "A booking for that time is already in progress. Please try again." }
   }
 
-  const newCredits = Math.round((credits - creditCost) * 100) / 100
-  if (useSingleCredit && singleField) {
-    await appBase.update<ClientFields>(TABLES.clients, clientRecord.id, { [singleField]: newCredits } as Partial<ClientFields>)
-  } else {
-    await appBase.update<ClientFields>(TABLES.clients, clientRecord.id, { "Credits Remaining": newCredits })
+  const creditField = (useSingleCredit && singleField ? singleField : "Credits Remaining") as CreditField
+  const spent = await adjustCredits(clientRecord.id, creditField, -creditCost)
+  if (!spent) {
+    await db.delete(bookingAttemptLock).where(eq(bookingAttemptLock.id, lockId)).catch(() => {})
+    return { ok: false, error: "NO_CREDITS" }
   }
+  const newCredits = spent.after
 
   let record: Awaited<ReturnType<typeof appBase.create<BookingFields>>>
   try {
@@ -139,11 +141,7 @@ export async function createConfirmedBooking(input: CreateConfirmedBookingInput)
       "Booked By": bookedBy,
     })
   } catch {
-    if (useSingleCredit && singleField) {
-      await appBase.update<ClientFields>(TABLES.clients, clientRecord.id, { [singleField]: singleCreditsForType } as Partial<ClientFields>).catch(() => {})
-    } else {
-      await appBase.update<ClientFields>(TABLES.clients, clientRecord.id, { "Credits Remaining": creditsRemaining }).catch(() => {})
-    }
+    await adjustCredits(clientRecord.id, creditField, creditCost).catch((e) => console.error("[credits] rollback failed", clientRecord.id, creditField, creditCost, e))
     await db.delete(bookingAttemptLock).where(eq(bookingAttemptLock.id, lockId)).catch(() => {})
     return { ok: false, error: "Failed to create booking. Your credit has been refunded." }
   }

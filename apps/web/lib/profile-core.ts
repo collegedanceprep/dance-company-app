@@ -1,5 +1,6 @@
 import { TABLES, appBase, getPlansForUser, type ClientFields } from "@/lib/airtable"
 import { db } from "@/lib/db"
+import { createMemberRecordOnce } from "@/lib/member-record"
 import { parentActiveChild, user as userTable } from "@/lib/db/schema"
 import { eq, ilike } from "drizzle-orm"
 
@@ -227,13 +228,13 @@ export async function resolveClientProfile(
 
   let isNewProfile = false
   if (!record && !noCreate) {
-    record = await appBase.create<ClientFields>(TABLES.clients, {
+    const result = await createMemberRecordOnce(user.id, {
       Name: user.name,
       Email: user.email,
-      "User ID": user.id,
       "Credits Remaining": 0,
     })
-    isNewProfile = true
+    record = result.record
+    isNewProfile = result.created
   }
 
   return {

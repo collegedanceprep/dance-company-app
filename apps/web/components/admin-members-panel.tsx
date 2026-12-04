@@ -225,7 +225,7 @@ export function AdminMembersPanel({ members, bookings, plans, packages, query = 
   function handleRemovePlan(member: AdminMember, plan: MemberPlan) {
     if (!confirm(`Remove "${plan.planName}" from ${member.name || member.email}? This will deduct ${plan.sessions} credits.`)) return
     startTransition(async () => {
-      const result = await adminRemovePlan(plan.id, member.id, plan.sessions, creditsFor(member), member.userId)
+      const result = await adminRemovePlan(plan.id, member.id, member.userId)
       if (result.ok) {
         setLocalPlans((prev) => prev.filter((p) => p.id !== plan.id))
         setLocalCredits((prev) => ({ ...prev, [member.id]: Math.max(0, creditsFor(member) - plan.sessions) }))
