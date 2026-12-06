@@ -6,7 +6,7 @@ export type WidgetSession = { id: string; start: number; day: string; time: stri
 export type MySessionsProps = {
   signedIn: boolean
   sessions: WidgetSession[]
-  role?: "dancer" | "prepMaster"
+  role?: "dancer" | "prepMaster" | "admin"
   // PrepMasters only: start time of every request awaiting a reply, including ones past the listed sessions
   pendingStarts?: number[]
 }
@@ -22,11 +22,14 @@ function MySessions(props: MySessionsProps, env: WidgetEnvironment) {
   const limit = env.widgetFamily === "systemLarge" ? 5 : small ? 1 : 2
   const now = env.date.getTime()
   const upcoming = (props.sessions || []).filter((s) => s.start > now).slice(0, limit)
-  const empty = props.signedIn ? "No bookings coming up" : "Open the app to sign in"
   const isPrepMaster = props.signedIn && props.role === "prepMaster"
+  const isMember = props.signedIn && props.role === "dancer"
+  const isAdmin = props.signedIn && props.role === "admin"
+  const empty = isAdmin ? "Open the app" : props.signedIn ? "No bookings coming up" : "Open the app to sign in"
   const waiting = isPrepMaster ? (props.pendingStarts || []).filter((t) => t > now).length : 0
   const waitingLabel = waiting === 1 ? "1 request" : waiting + " requests"
-  const home = isPrepMaster ? "cdp:///portal" : "cdp:///member/bookings"
+  // Only known members are sent to member screens. Anyone else opens at "/", which picks their own view.
+  const home = isPrepMaster ? "cdp:///portal" : isMember ? "cdp:///member/bookings" : "cdp:///"
 
   const button = (label: string, url: string, filled: boolean) => (
     <Link destination={url}>
@@ -76,7 +79,7 @@ function MySessions(props: MySessionsProps, env: WidgetEnvironment) {
       {/* Small widgets allow only one tap target, so the buttons are for the larger sizes */}
       {/* Replies happen in the app, so nothing is confirmed or declined by an accidental tap */}
       {!small && isPrepMaster ? button(waiting > 0 ? "Reply to " + waitingLabel : "Open Dashboard", home, true) : null}
-      {!small && props.signedIn && !isPrepMaster ? (
+      {!small && isMember ? (
         <HStack spacing={8}>
           {button("Book a session", "cdp:///member/book", true)}
           {button("Add a goal", "cdp:///member/profile?addGoal=1", false)}

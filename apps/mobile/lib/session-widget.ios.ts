@@ -114,6 +114,8 @@ export function setWidgetView(next: WidgetView) {
   view = next
   try {
     if (next === "member" || next === "admin") lockMonthStats(true)
+    // Replaces any member sessions and links left over from visiting the member view
+    if (next === "admin") publish({ signedIn: true, role: "admin", sessions: [] })
   } catch {}
 }
 

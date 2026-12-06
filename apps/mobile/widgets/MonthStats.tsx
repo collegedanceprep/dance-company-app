@@ -24,7 +24,8 @@ function MonthStats(props: MonthStatsProps, env: WidgetEnvironment) {
   const month = env.date.getFullYear() + "-" + ("0" + (env.date.getMonth() + 1)).slice(-2)
   const known = props.role === "prepMaster"
   const current = known && props.month === month
-  const home = known ? "cdp:///portal" : props.signedIn ? "cdp:///member" : "cdp:///"
+  // "/" sends every other account to its own view
+  const home = known ? "cdp:///portal" : "cdp:///"
   const frameAll = [frame({ maxWidth: 1000, maxHeight: 1000, alignment: "topLeading" }), containerBackground("#14101f", "widget"), widgetURL(home)]
 
   const tile = (label: string, value: number, color: string) => (

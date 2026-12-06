@@ -14,8 +14,9 @@ const VIEWS: Record<AppView, { label: string; href: string; Icon: any }> = {
 }
 
 /**
- * Role badge that doubles as a view switcher for admins / PrepMasters.
- * Tap the pill to open a short list of the views you can switch to.
+ * Role badge that doubles as a view switcher for admins: tap the pill to pick a view.
+ * Everyone else (PrepMasters included) gets a plain badge that does nothing, because
+ * PrepMasters must not reach the member side.
  */
 export function ViewSwitcher({ current, actualRole, currentLabel }: {
   current: AppView
@@ -27,9 +28,19 @@ export function ViewSwitcher({ current, actualRole, currentLabel }: {
   const [open, setOpen] = useState(false)
   const styles = makeStyles(COLORS)
 
-  const available: AppView[] = actualRole === "admin" ? ["admin", "member", "portal"] : ["portal", "member"]
+  const available: AppView[] = ["admin", "member", "portal"]
   const Current = VIEWS[current]
   const Chevron = open ? ChevronUp : ChevronDown
+
+  // Also covers the moment before the role has loaded
+  if (actualRole !== "admin") {
+    return (
+      <View style={styles.pill}>
+        <Current.Icon size={12} color={COLORS.accent} />
+        <Text style={styles.pillText}>{currentLabel ?? Current.label}</Text>
+      </View>
+    )
+  }
 
   return (
     <View style={styles.wrap}>
