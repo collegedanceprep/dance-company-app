@@ -58,7 +58,7 @@ export async function sendEmail({
   }
 }
 
-function emailBase(subtitle: string, bodyHtml: string) {
+export function emailBase(subtitle: string, bodyHtml: string) {
   return `
 <!DOCTYPE html>
 <html>

@@ -1,7 +1,7 @@
 "use client"
 
 import { usePathname } from "next/navigation"
-import { House, Clock, CalendarPlus, Inbox, User, BookOpen, Users, ClipboardList, CalendarCheck, UserCheck } from "lucide-react"
+import { House, Clock, CalendarPlus, Inbox, User, BookOpen, Users, ClipboardList, CalendarCheck, UserCheck, Mail } from "lucide-react"
 import { SidebarShell, type ShellUser } from "@/components/app-sidebar"
 
 const BASE_LINKS = [
@@ -16,6 +16,8 @@ const BASE_LINKS = [
 const RD_LINK = { href: "/portal/my-prep-masters", label: "My PrepMasters", icon: Users }
 const OPS_LINK = { href: "/portal/ops-management", label: "Ops Management", icon: ClipboardList }
 
+const SEND_EMAIL_LINK = { href: "/portal/send-email", label: "Send email", icon: Mail }
+
 const SCHEDULER_LINK = { href: "/portal/book-for-dancers", label: "Book for dancers", icon: CalendarCheck }
 
 const APPROVALS_LINK = { href: "/portal/approvals", label: "Approvals", icon: UserCheck }
@@ -27,11 +29,11 @@ function portalLinks({ isRD, isOps, opsOnly, isScheduler, isApprover }: Props) {
   // sense of the Ops Management tab — the booking/schedule tabs are for
   // PrepMasters managing their own sessions.
   const links = opsOnly
-    ? [...(isOps ? [OPS_LINK] : []), ...(isScheduler ? [SCHEDULER_LINK] : []), ...(isApprover ? [APPROVALS_LINK] : [])]
+    ? [...(isOps ? [OPS_LINK, SEND_EMAIL_LINK] : []), ...(isScheduler ? [SCHEDULER_LINK] : []), ...(isApprover ? [APPROVALS_LINK] : [])]
     : [
         BASE_LINKS[0],
         ...(isRD ? [RD_LINK] : []),
-        ...(isOps ? [OPS_LINK] : []),
+        ...(isOps ? [OPS_LINK, SEND_EMAIL_LINK] : []),
         ...(isScheduler ? [SCHEDULER_LINK] : []),
         ...(isApprover ? [APPROVALS_LINK] : []),
         ...BASE_LINKS.slice(1),
