@@ -36,7 +36,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 // Lists and broadcasts need a full-access Resend key. The everyday sending key is send-only,
 // so this is a separate one (RESEND_FULL_ACCESS_KEY) that only this feature uses.
 export function resendClient() {
-  const key = process.env.RESEND_FULL_ACCESS_KEY
+  // Ignore spaces, line breaks or quotes that can come along when a key is pasted
+  const key = process.env.RESEND_FULL_ACCESS_KEY?.trim().replace(/^["']|["']$/g, "")
   return key ? new Resend(key) : null
 }
 
