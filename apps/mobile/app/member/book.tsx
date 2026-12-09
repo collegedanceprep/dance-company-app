@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback, useMemo } from "react"
 import { API_BASE } from "@/lib/config"
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  ActivityIndicator, TextInput, Alert, KeyboardAvoidingView, Platform, Image,
+  ActivityIndicator, TextInput, Alert, KeyboardAvoidingView, Platform, Image, useWindowDimensions,
 } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 import { useRouter, useFocusEffect, useLocalSearchParams } from "expo-router"
@@ -13,6 +13,8 @@ import { authClient, useSession } from "@/lib/auth-client"
 import { SPACING, RADIUS } from "@/constants/theme"
 import { useColors } from "@/lib/theme-context"
 import { getUniversityColor } from "@/lib/university-colors"
+import { SchoolLogo } from "@/components/SchoolLogo"
+import { SchoolSelectButton, SchoolDropdown } from "@/components/SchoolFilter"
 import { TimeWheelPicker, generate15MinSlots } from "@/components/TimeWheelPicker"
 
 
@@ -100,51 +102,68 @@ function CoachStep({ coaches, onSelect }: { coaches: Coach[]; onSelect: (c: Coac
   const COLORS = useColors()
   const styles = makeStyles(COLORS)
   const [query, setQuery] = useState("")
+  const { width } = useWindowDimensions()
+  const tileWidth = Math.floor((width - SPACING.md * 2 - SPACING.sm) / 2)
+  const [school, setSchool] = useState("")
+  const [schoolOpen, setSchoolOpen] = useState(false)
+  const schools = useMemo(() => Array.from(new Set(coaches.map((c) => c.university).filter(Boolean))).sort(), [coaches])
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
-    if (!q) return coaches
-    return coaches.filter((c) => c.name.toLowerCase().includes(q) || (c.university ?? "").toLowerCase().includes(q))
-  }, [coaches, query])
+    return coaches.filter((c) => (!school || c.university === school) && (!q || c.name.toLowerCase().includes(q)))
+  }, [coaches, query, school])
 
   return (
     <View style={{ flex: 1 }}>
       <View style={styles.searchRow}>
-        <TextInput style={styles.searchInput} placeholder="Search by name or university…" placeholderTextColor={COLORS.textMuted} value={query} onChangeText={setQuery} autoCorrect={false} />
+        <TextInput style={styles.searchInput} placeholder="Search by name…" placeholderTextColor={COLORS.textMuted} value={query} onChangeText={setQuery} autoCorrect={false} />
       </View>
-      <ScrollView contentContainerStyle={{ padding: SPACING.md, gap: SPACING.sm, paddingBottom: SPACING.xl }} showsVerticalScrollIndicator={false}>
+      {schools.length > 0 && (
+        <View style={{ paddingTop: SPACING.sm }}>
+          <SchoolSelectButton value={school} open={schoolOpen} onPress={() => setSchoolOpen((v) => !v)} />
+        </View>
+      )}
+      {schoolOpen ? (
+        <SchoolDropdown schools={schools} people={coaches} value={school} onSelect={(u) => { setSchool(u); setSchoolOpen(false) }} />
+      ) : (
+      <ScrollView contentContainerStyle={{ padding: SPACING.md, gap: SPACING.sm, paddingBottom: SPACING.xl }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {filtered.length === 0 ? (
           <View style={styles.emptyBox}>
             <Users size={32} color={COLORS.textMuted} />
             <Text style={styles.emptyTitle}>No PrepMasters found</Text>
           </View>
         ) : (
-          filtered.map((coach) => {
-            const uniColors = coach.university ? getUniversityColor(coach.university) : null
-            return (
-              <TouchableOpacity key={coach.id} style={styles.coachCard} onPress={() => onSelect(coach)} activeOpacity={0.7}>
-                {coach.photoUrl ? (
-                  <Image source={{ uri: `${API_BASE}${coach.photoUrl}` }} style={styles.coachAvatar} />
-                ) : (
-                  <View style={styles.coachAvatar}>
-                    <Text style={styles.coachAvatarText}>{coach.name.trim().split(/\s+/).filter(Boolean).map((w: string) => w[0]).slice(0, 2).join("").toUpperCase()}</Text>
-                  </View>
-                )}
-                <View style={{ flex: 1, gap: 4 }}>
-                  <Text style={styles.coachName}>{coach.name}</Text>
-                  {coach.university ? (
-                    <View style={[styles.uniChip, uniColors ? { backgroundColor: uniColors.bg } : {}]}>
-                      <Text style={[styles.uniChipText, uniColors ? { color: uniColors.text } : {}]}>{coach.university}</Text>
+          <>
+            <View style={styles.coachGrid}>
+              {filtered.map((coach) => {
+                const uniColors = coach.university ? getUniversityColor(coach.university) : null
+                return (
+                  <TouchableOpacity key={coach.id} style={[styles.coachTile, { width: tileWidth }]} onPress={() => onSelect(coach)} activeOpacity={0.7}>
+                    <View>
+                      {coach.photoUrl ? (
+                        <Image source={{ uri: `${API_BASE}${coach.photoUrl}` }} style={styles.coachAvatar} />
+                      ) : (
+                        <View style={styles.coachAvatar}>
+                          <Text style={styles.coachAvatarText}>{coach.name.trim().split(/\s+/).filter(Boolean).map((w: string) => w[0]).slice(0, 2).join("").toUpperCase()}</Text>
+                        </View>
+                      )}
+                      {coach.university ? <View style={styles.coachLogo}><SchoolLogo name={coach.university} size={30} /></View> : null}
                     </View>
-                  ) : null}
-                </View>
-                {!coach.hasAvailability ? (
-                  <View style={styles.unavailBadge}><Text style={styles.unavailText}>No availability</Text></View>
-                ) : <ChevronRight size={18} color={COLORS.textMuted} />}
-              </TouchableOpacity>
-            )
-          })
+                    <Text style={styles.coachName} numberOfLines={2}>{coach.name}</Text>
+                    {coach.university ? (
+                      <View style={[styles.uniChip, uniColors ? { backgroundColor: uniColors.bg } : {}]}>
+                        <Text style={[styles.uniChipText, uniColors ? { color: uniColors.text } : {}]} numberOfLines={1}>{coach.university}</Text>
+                      </View>
+                    ) : null}
+                    {!coach.hasAvailability ? <View style={styles.unavailBadge}><Text style={styles.unavailText}>No availability</Text></View> : null}
+                  </TouchableOpacity>
+                )
+              })}
+            </View>
+            <Text style={styles.disclaimer}>College Dance Prep is not affiliated with or endorsed by any of these schools. Logos are trademarks of their respective institutions and are shown for identification only.</Text>
+          </>
         )}
       </ScrollView>
+      )}
     </View>
   )
 }
@@ -555,11 +574,14 @@ function makeStyles(COLORS: ReturnType<typeof useColors>) {
     parentBannerText: { fontSize: 13, fontWeight: "600", color: COLORS.plum },
     searchRow: { paddingHorizontal: SPACING.md, paddingVertical: SPACING.sm, borderBottomWidth: 1, borderBottomColor: COLORS.border },
     searchInput: { backgroundColor: COLORS.surface, borderRadius: RADIUS.full, borderWidth: 1, borderColor: COLORS.border, paddingHorizontal: SPACING.md, paddingVertical: 9, fontSize: 14, color: COLORS.text },
-    coachCard: { flexDirection: "row", alignItems: "center", gap: SPACING.sm, backgroundColor: COLORS.surface, borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.border, padding: SPACING.md },
-    coachAvatar: { width: 44, height: 44, borderRadius: RADIUS.full, backgroundColor: COLORS.primaryLight, alignItems: "center", justifyContent: "center", overflow: "hidden" },
-    coachAvatarText: { fontSize: 16, fontWeight: "700", color: COLORS.plum },
-    coachName: { fontSize: 15, fontWeight: "600", color: COLORS.text },
-    uniChip: { alignSelf: "flex-start", paddingHorizontal: 8, paddingVertical: 2, borderRadius: RADIUS.full, backgroundColor: COLORS.grayLight },
+    coachGrid: { flexDirection: "row", flexWrap: "wrap", gap: SPACING.sm },
+    coachTile: { alignItems: "center", gap: 6, paddingVertical: SPACING.md, paddingHorizontal: 8, borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.surface },
+    coachAvatar: { width: 76, height: 76, borderRadius: 38, backgroundColor: COLORS.pinkLight, alignItems: "center", justifyContent: "center", overflow: "hidden" },
+    coachAvatarText: { fontSize: 22, fontWeight: "700", color: COLORS.primary },
+    coachLogo: { position: "absolute", right: -8, bottom: -4 },
+    coachName: { fontSize: 14, lineHeight: 18, marginTop: 2, fontWeight: "700", color: COLORS.text, textAlign: "center" },
+    disclaimer: { textAlign: "center", color: COLORS.textMuted, fontSize: 11, lineHeight: 15, padding: SPACING.md },
+    uniChip: { alignSelf: "center", maxWidth: "100%", paddingHorizontal: 8, paddingVertical: 2, borderRadius: RADIUS.full, backgroundColor: COLORS.grayLight },
     uniChipText: { fontSize: 11, fontWeight: "600", color: COLORS.textMuted },
     unavailBadge: { backgroundColor: COLORS.grayLight, paddingHorizontal: 8, paddingVertical: 3, borderRadius: RADIUS.full },
     unavailText: { fontSize: 11, color: COLORS.textMuted, fontWeight: "600" },

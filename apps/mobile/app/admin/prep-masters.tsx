@@ -5,7 +5,7 @@ import { useLocalSearchParams, useRouter } from "expo-router"
 import { API_BASE } from "@/lib/config"
 import {
   View, Text, StyleSheet, TextInput, TouchableOpacity,
-  Modal, ScrollView, RefreshControl, Alert, Switch, FlatList, Image,
+  Modal, ScrollView, RefreshControl, Alert, Switch, FlatList, Image, Keyboard, useWindowDimensions,
 } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 import {
@@ -18,6 +18,8 @@ import { formatTime } from "@/components/BookingDetailModal"
 import { useAdmin } from "@/lib/admin-context"
 import { authClient } from "@/lib/auth-client"
 import { getUniversityColor } from "@/lib/university-colors"
+import { SchoolLogo } from "@/components/SchoolLogo"
+import { SchoolSelectButton, SchoolDropdown } from "@/components/SchoolFilter"
 import type { AdminWorker, AdminBooking } from "@/lib/admin-types"
 import { PER_PRIVATE, sessionRevenue, SESSION_DURATION_FRACTION } from "@cdp/core"
 import { fallbackUtcMs } from "@/lib/time-utils"
@@ -85,6 +87,9 @@ export default function AdminPrepMastersScreen() {
   const { worker: workerParam } = useLocalSearchParams<{ worker?: string }>()
   const [query, setQuery] = useState("")
   const [uniFilter, setUniFilter] = useState("")
+  const [uniOpen, setUniOpen] = useState(false)
+  const { width } = useWindowDimensions()
+  const tileWidth = Math.floor((width - SPACING.md * 2 - SPACING.sm) / 2)
   const [selected, setSelected] = useState<AdminWorker | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [showAddForm, setShowAddForm] = useState(false)
@@ -144,23 +149,17 @@ export default function AdminPrepMastersScreen() {
         <TouchableOpacity style={styles.addBtn} onPress={() => setShowAddForm(true)} activeOpacity={0.7}><Plus size={18} color="#fff" /></TouchableOpacity>
       </View>
       {universities.length > 0 && (
-        <View style={styles.uniFilterWrap}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.uniFilterRow}>
-            <TouchableOpacity style={[styles.uniFilterChip, !uniFilter && styles.uniFilterChipActive]} onPress={() => setUniFilter("")} activeOpacity={0.7}>
-              <Text style={[styles.uniFilterChipText, !uniFilter && { color: COLORS.plum }]}>All</Text>
-            </TouchableOpacity>
-            {universities.map((uni) => {
-              const { bg, text } = getUniversityColor(uni)
-              const isActive = uniFilter === uni
-              return (
-                <TouchableOpacity key={uni} style={[styles.uniFilterChip, isActive && { backgroundColor: bg, borderColor: bg }]} onPress={() => setUniFilter(isActive ? "" : uni)} activeOpacity={0.7}>
-                  <Text style={[styles.uniFilterChipText, isActive && { color: text }]}>{uni}</Text>
-                </TouchableOpacity>
-              )
-            })}
-          </ScrollView>
-        </View>
+        <SchoolSelectButton value={uniFilter} open={uniOpen} onPress={() => setUniOpen((v) => !v)} />
       )}
+      {uniOpen ? (
+        <SchoolDropdown
+          schools={universities}
+          people={workers}
+          value={uniFilter}
+          onSelect={(u) => { Keyboard.dismiss(); setUniFilter(u); setUniOpen(false) }}
+        />
+      ) : (
+      <>
       <PullRefreshBrand refreshing={refreshing} />
       <ScrollView contentInsetAdjustmentBehavior="automatic"
         style={{ flex: 1 }}
@@ -179,36 +178,28 @@ export default function AdminPrepMastersScreen() {
                   {g.items.map((w) => {
                     const sessionCount = bookings.filter((b) => b.prepMasterName === w.name && b.status.toLowerCase() !== "cancelled").length
                     return (
-                      <TouchableOpacity key={w.id} style={styles.card} onPress={() => setSelected(w)} activeOpacity={0.7}>
-                        {w.photoUrl ? (
-                          <Image source={{ uri: `${API}${w.photoUrl}` }} style={styles.avatar} />
-                        ) : (
-                          <View style={styles.avatar}><Text style={styles.avatarText}>{initials(w.name || "?")}</Text></View>
-                        )}
-                        <View style={{ flex: 1, gap: 4, minWidth: 0, overflow: "hidden" }}>
-                          <Text style={styles.name} numberOfLines={1} ellipsizeMode="tail">{w.name}</Text>
-                          {w.university ? (
-                            <View style={[styles.uniChip, { backgroundColor: getUniversityColor(w.university).bg }]}>
-                              <Text style={[styles.uniChipText, { color: getUniversityColor(w.university).text }]} numberOfLines={1}>{w.university}</Text>
-                            </View>
-                          ) : w.region ? <Text style={styles.sub} numberOfLines={1}>{w.region}</Text> : null}
+                      <TouchableOpacity key={w.id} style={[styles.tile, { width: tileWidth }]} onPress={() => setSelected(w)} activeOpacity={0.7}>
+                        <View>
+                          {w.photoUrl ? (
+                            <Image source={{ uri: `${API}${w.photoUrl}` }} style={styles.tilePhoto} />
+                          ) : (
+                            <View style={[styles.tilePhoto, styles.tileInitials]}><Text style={styles.tileInitialsText}>{initials(w.name || "?")}</Text></View>
+                          )}
+                          {w.university ? <View style={styles.tileLogo}><SchoolLogo name={w.university} size={30} /></View> : null}
                         </View>
-                        <View style={{ alignItems: "flex-end", gap: 2, flexShrink: 0 }}>
-                          <Text style={styles.sub}>{sessionCount} session{sessionCount !== 1 ? "s" : ""}</Text>
-                          <View style={{ flexDirection: "row", gap: 4 }}>
-                            <View style={[styles.badge, {
-                              backgroundColor: w.inviteStatus === "accepted" ? COLORS.primaryLight : w.inviteStatus === "revoked" ? COLORS.redLight : COLORS.amberLight,
-                            }]}>
-                              <Text style={[styles.badgeText, {
-                                color: w.inviteStatus === "accepted" ? COLORS.primary : w.inviteStatus === "revoked" ? COLORS.red : COLORS.amber,
-                              }]}>{w.inviteStatus === "accepted" ? "Joined" : w.inviteStatus === "revoked" ? "Revoked" : "Pending"}</Text>
-                            </View>
-                            <View style={[styles.badge, { backgroundColor: w.active ? COLORS.greenLight : COLORS.grayLight }]}>
-                              <Text style={[styles.badgeText, { color: w.active ? COLORS.green : COLORS.textMuted }]}>{w.active ? "Active" : "Inactive"}</Text>
-                            </View>
+                        <Text style={styles.tileName} numberOfLines={2}>{w.name}</Text>
+                        {w.university ? (
+                          <View style={[styles.uniChip, { alignSelf: "center", maxWidth: "100%", backgroundColor: getUniversityColor(w.university).bg }]}>
+                            <Text style={[styles.uniChipText, { color: getUniversityColor(w.university).text }]} numberOfLines={1}>{w.university}</Text>
                           </View>
-                        </View>
-                        <ChevronRight size={16} color={COLORS.textMuted} />
+                        ) : <Text style={styles.sub} numberOfLines={1}>{w.region || " "}</Text>}
+                        <Text style={styles.tileCount}>{sessionCount} session{sessionCount !== 1 ? "s" : ""}</Text>
+                        {/* Joined is the normal case, so only the exceptions get a badge */}
+                        {w.inviteStatus !== "accepted" && (
+                          <View style={[styles.badge, { backgroundColor: w.inviteStatus === "revoked" ? COLORS.redLight : COLORS.amberLight }]}>
+                            <Text style={[styles.badgeText, { color: w.inviteStatus === "revoked" ? COLORS.red : COLORS.amber }]}>{w.inviteStatus === "revoked" ? "Revoked" : "Pending"}</Text>
+                          </View>
+                        )}
                       </TouchableOpacity>
                     )
                   })}
@@ -217,12 +208,16 @@ export default function AdminPrepMastersScreen() {
           </>
         )}
       </ScrollView>
+      </>
+      )}
       <Modal visible={showAddForm} animationType="slide" presentationStyle="pageSheet">
         <AddPrepMasterForm onClose={() => setShowAddForm(false)} onSuccess={(worker) => { setLocalWorkers([worker, ...workers]); setShowAddForm(false) }} />
       </Modal>
     </SafeAreaView>
   )
 }
+
+
 
 function PMCollapsibleGroup({ label, count, defaultOpen, children }: { label: string; count: number; defaultOpen: boolean; children: React.ReactNode }) {
   const COLORS = useColors()
@@ -239,7 +234,7 @@ function PMCollapsibleGroup({ label, count, defaultOpen, children }: { label: st
         </Text>
         {open ? <ChevronUp size={14} color={COLORS.textMuted} /> : <ChevronDown size={14} color={COLORS.textMuted} />}
       </TouchableOpacity>
-      {open && <View style={{ paddingHorizontal: SPACING.md, gap: SPACING.sm }}>{children}</View>}
+      {open && <View style={{ flexDirection: "row", flexWrap: "wrap", paddingHorizontal: SPACING.md, gap: SPACING.sm }}>{children}</View>}
     </View>
   )
 }
@@ -260,12 +255,11 @@ function PrepMasterProfile({ worker, bookings, onBack, onSaved, onDeleted }: {
   const [infoOpen, setInfoOpen] = useState(false); const [historyOpen, setHistoryOpen] = useState(false)
   const [filterMonth, setFilterMonth] = useState(""); const [expandedBooking, setExpandedBooking] = useState<string | null>(null)
 
-  const completed = bookings.filter((b) => b.status.toLowerCase() !== "cancelled")
   const payPerSession = worker.hourlyRate
-  const totalPay = completed.reduce((sum, b) => sum + payPerSession * (SESSION_DURATION_FRACTION[b.sessionType ?? ""] ?? 1), 0)
-  const totalRevenue = completed.reduce((sum, b) => sum + sessionRevenue(b.sessionType), 0)
-  const margin = totalRevenue - totalPay
-  // Pay owed for one month at a time; starts on the current month.
+  // All-time totals, shown beside the name
+  const allSessions = bookings.filter((b) => b.status.toLowerCase() !== "cancelled")
+  const totalRevenue = allSessions.reduce((sum, b) => sum + sessionRevenue(b.sessionType), 0)
+  // The Payroll section is for one month at a time; starts on the current month.
   const [payMonth, setPayMonth] = useState(() => {
     const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`
   })
@@ -275,8 +269,21 @@ function PrepMasterProfile({ worker, bookings, onBack, onSaved, onDeleted }: {
     setPayMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`)
   }
   const payMonthLabel = (() => { const [y, m] = payMonth.split("-").map(Number); return new Date(y, m - 1, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" }) })()
-  const monthCompleted = completed.filter((b) => b.date?.startsWith(payMonth))
-  const monthPay = monthCompleted.reduce((sum, b) => sum + payPerSession * (SESSION_DURATION_FRACTION[b.sessionType ?? ""] ?? 1), 0)
+  const monthBookings = bookings.filter((b) => b.date?.startsWith(payMonth))
+  // Paid sessions: ones that happened, plus dancer late cancellations (the credit isn't refunded)
+  const monthLateCancels = monthBookings.filter((b) => b.status.toLowerCase() === "cancelled (late)")
+  const monthSessions = monthBookings.filter((b) => effectiveBookingStatus(b) === "completed" || monthLateCancels.includes(b))
+  const payFor = (b: AdminBooking) => payPerSession * (SESSION_DURATION_FRACTION[b.sessionType ?? ""] ?? 1)
+  const monthPay = monthSessions.reduce((sum, b) => sum + payFor(b), 0)
+  const monthRevenue = monthSessions.reduce((sum, b) => sum + sessionRevenue(b.sessionType), 0)
+  // One line per session type, plus "Other" so the lines always add up to the totals above
+  const typeRows = [
+    ...PRICE_POINTS.map((p) => ({ label: p.label, items: monthSessions.filter((b) => b.sessionType === p.sessionType) })),
+    { label: "Other", items: monthSessions.filter((b) => !PRICE_POINTS.some((p) => p.sessionType === b.sessionType)) },
+  ].filter((r) => r.items.length > 0).map((r) => {
+    const revenue = r.items.reduce((sum, b) => sum + sessionRevenue(b.sessionType), 0)
+    return { label: r.label, count: r.items.length, revenue, margin: revenue - r.items.reduce((sum, b) => sum + payFor(b), 0) }
+  })
   const months = Array.from(new Set(bookings.map((b) => b.date?.slice(0, 7)).filter(Boolean))).sort().reverse()
   const filteredBookings = (filterMonth ? bookings.filter((b) => b.date?.startsWith(filterMonth)) : bookings)
     .slice()
@@ -336,7 +343,12 @@ function PrepMasterProfile({ worker, bookings, onBack, onSaved, onDeleted }: {
           </TouchableOpacity>
         </View>
         <View style={styles.section}>
-          <TouchableOpacity style={styles.profileCardHeader} onPress={() => setInfoOpen((v) => !v)} activeOpacity={0.7}>
+          <TouchableOpacity style={[styles.profileCardHeader, { alignItems: "center" }]} onPress={() => setInfoOpen((v) => !v)} activeOpacity={0.7}>
+            {worker.photoUrl ? (
+              <Image source={{ uri: `${API}${worker.photoUrl}` }} style={styles.profilePhoto} />
+            ) : (
+              <View style={[styles.profilePhoto, styles.tileInitials]}><Text style={styles.tileInitialsText}>{initials(worker.name || "?")}</Text></View>
+            )}
             <View style={{ flex: 1 }}>
               <Text style={styles.profileName}>{worker.name}</Text>
               <Text style={styles.sub}>Edit profile, pay rate, and status</Text>
@@ -346,6 +358,10 @@ function PrepMasterProfile({ worker, bookings, onBack, onSaved, onDeleted }: {
             </View>
             {infoOpen ? <ChevronUp size={16} color={COLORS.textMuted} /> : <ChevronDown size={16} color={COLORS.textMuted} />}
           </TouchableOpacity>
+          <View style={styles.statGrid}>
+            <StatTile label="Total sessions" value={String(allSessions.length)} />
+            <StatTile label="Total gross revenue" value={fmt(totalRevenue)} />
+          </View>
           {infoOpen && (
             <View style={styles.editFields}>
               <EditField label="Full name" icon={<User size={13} color={COLORS.textMuted} />} value={name} onChange={setName} />
@@ -373,37 +389,34 @@ function PrepMasterProfile({ worker, bookings, onBack, onSaved, onDeleted }: {
             </View>
           )}
         </View>
-        {bookings.length > 0 && (
-          <View style={styles.section}>
-            <View style={styles.sectionHeader}><DollarSign size={14} color={COLORS.textMuted} /><Text style={styles.sectionTitle}>Payroll</Text></View>
-            <View style={styles.monthBar}>
-              <TouchableOpacity onPress={() => shiftPayMonth(-1)} hitSlop={10} accessibilityLabel="Previous month"><ChevronLeft size={20} color={COLORS.textSecondary} /></TouchableOpacity>
-              <Text style={styles.monthBarText}>{payMonthLabel}</Text>
-              <TouchableOpacity onPress={() => shiftPayMonth(1)} hitSlop={10} accessibilityLabel="Next month"><ChevronRight size={20} color={COLORS.textSecondary} /></TouchableOpacity>
-            </View>
-            <View style={styles.statGrid}>
-              <StatTile label="Pay rate / session" value={fmt(payPerSession)} />
-              <StatTile label="Total sessions" value={String(completed.length)} />
-              <StatTile label="Pay owed this month" value={fmt(monthPay)} sub={`${monthCompleted.length} session${monthCompleted.length === 1 ? "" : "s"} · All-time ${fmt(totalPay)}`} highlight />
-              <StatTile label="Gross revenue" value={fmt(totalRevenue)} sub={`Margin ${fmt(margin)}`} />
-            </View>
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}><DollarSign size={14} color={COLORS.textMuted} /><Text style={styles.sectionTitle}>Payroll</Text></View>
+          <View style={styles.monthBar}>
+            <TouchableOpacity onPress={() => shiftPayMonth(-1)} hitSlop={10} accessibilityLabel="Previous month"><ChevronLeft size={20} color={COLORS.textSecondary} /></TouchableOpacity>
+            <Text style={styles.monthBarText}>{payMonthLabel}</Text>
+            <TouchableOpacity onPress={() => shiftPayMonth(1)} hitSlop={10} accessibilityLabel="Next month"><ChevronRight size={20} color={COLORS.textSecondary} /></TouchableOpacity>
+          </View>
+          <View style={styles.statGrid}>
+            <StatTile label="Pay rate / session" value={fmt(payPerSession)} />
+            <StatTile label="Paid sessions" value={String(monthSessions.length)} sub={`${monthSessions.length - monthLateCancels.length} completed · ${monthLateCancels.length} late cancel${monthLateCancels.length === 1 ? "" : "s"}`} />
+            <StatTile label="Pay owed this month" value={fmt(monthPay)} highlight />
+            <StatTile label="Revenue this month" value={fmt(monthRevenue)} sub={`Margin ${fmt(monthRevenue - monthPay)}`} />
+          </View>
+          {typeRows.length > 0 && (
             <View style={styles.priceBreakdown}>
               <Text style={styles.breakdownTitle}>MARGIN BY SESSION TYPE</Text>
               <View style={styles.priceGrid}>
-                {PRICE_POINTS.map(({ sessionType, label, revenue }) => {
-                  const m = revenue - payPerSession * (SESSION_DURATION_FRACTION[sessionType] ?? 1)
-                  return (
-                    <View key={label} style={styles.pricePoint}>
-                      <Text style={styles.pricePointLabel}>{label}</Text>
-                      <Text style={styles.pricePointRevenue}>{fmt(revenue)} <Text style={styles.pricePointSub}>charged</Text></Text>
-                      <Text style={[styles.pricePointMargin, { color: m < 0 ? COLORS.red : COLORS.green }]}>{m < 0 ? "−" : "+"}{fmt(Math.abs(m))} margin</Text>
-                    </View>
-                  )
-                })}
+                {typeRows.map((r) => (
+                  <View key={r.label} style={styles.pricePoint}>
+                    <Text style={styles.pricePointLabel}>{r.label} × {r.count}</Text>
+                    <Text style={styles.pricePointRevenue}>{fmt(r.revenue)} <Text style={styles.pricePointSub}>charged</Text></Text>
+                    <Text style={[styles.pricePointMargin, { color: r.margin < 0 ? COLORS.red : COLORS.green }]}>{r.margin < 0 ? "−" : "+"}{fmt(Math.abs(r.margin))} margin</Text>
+                  </View>
+                ))}
               </View>
             </View>
-          </View>
-        )}
+          )}
+        </View>
         <View style={styles.section}>
           <TouchableOpacity style={styles.collapseRow} onPress={() => setHistoryOpen((v) => !v)} activeOpacity={0.7}>
             <CalendarDays size={14} color={COLORS.textMuted} />
@@ -610,10 +623,6 @@ function makeStyles(COLORS: ReturnType<typeof useColors>) {
     addBtn: { backgroundColor: COLORS.primary, width: 40, height: 40, borderRadius: RADIUS.md, alignItems: "center", justifyContent: "center" },
     list: { paddingHorizontal: SPACING.md, paddingBottom: 100, paddingTop: SPACING.xs },
     empty: { fontSize: 14, color: COLORS.textMuted, textAlign: "center", marginTop: SPACING.xl },
-    card: { flexDirection: "row", alignItems: "center", gap: SPACING.sm, backgroundColor: COLORS.surface, borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.border, padding: SPACING.md },
-    avatar: { width: 40, height: 40, borderRadius: RADIUS.full, backgroundColor: COLORS.pinkLight, alignItems: "center", justifyContent: "center", overflow: "hidden" },
-    avatarText: { fontSize: 14, fontWeight: "700", color: COLORS.primary },
-    name: { fontSize: 15, fontWeight: "600", color: COLORS.text },
     sub: { fontSize: 12, color: COLORS.textMuted, marginTop: 1 },
     badge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: RADIUS.full },
     badgeText: { fontSize: 11, fontWeight: "600" },
@@ -622,6 +631,7 @@ function makeStyles(COLORS: ReturnType<typeof useColors>) {
     backText: { fontSize: 14, fontWeight: "500", color: COLORS.plum },
     section: { borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.md, backgroundColor: COLORS.surface, padding: SPACING.md, gap: SPACING.sm },
     profileCardHeader: { flexDirection: "row", alignItems: "flex-start", gap: SPACING.sm },
+    profilePhoto: { width: 60, height: 60, borderRadius: 30 },
     profileName: { fontSize: 18, fontWeight: "700", color: COLORS.text, fontFamily: "Sora_600SemiBold" },
     sectionHeader: { flexDirection: "row", alignItems: "center", gap: 5 },
     sectionTitle: { fontSize: 14, fontWeight: "600", color: COLORS.text, flex: 1 },
@@ -658,11 +668,20 @@ function makeStyles(COLORS: ReturnType<typeof useColors>) {
     filterChipText: { fontSize: 12, fontWeight: "500", color: COLORS.textMuted },
     uniChip: { alignSelf: "flex-start", paddingHorizontal: 8, paddingVertical: 2, borderRadius: RADIUS.full },
     uniChipText: { fontSize: 10, fontWeight: "700", letterSpacing: 0.2 },
-    uniFilterWrap: { height: 44, flexShrink: 0, backgroundColor: COLORS.background },
-    uniFilterRow: { paddingHorizontal: SPACING.md, alignItems: "center", height: 44 },
-    uniFilterChip: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: RADIUS.full, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.background, marginRight: 6 },
-    uniFilterChipActive: { borderColor: COLORS.plum, backgroundColor: COLORS.primaryLight },
-    uniFilterChipText: { fontSize: 12, fontWeight: "600", color: COLORS.textMuted },
+    uniSelect: { flexDirection: "row", alignItems: "center", gap: SPACING.sm, marginHorizontal: SPACING.md, marginTop: SPACING.xs, marginBottom: SPACING.xs, paddingHorizontal: SPACING.sm, height: 44, borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.surface },
+    uniSelectText: { flex: 1, fontSize: 14, fontWeight: "600", color: COLORS.text },
+    dropdown: { flex: 1, marginHorizontal: SPACING.md, borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.surface, overflow: "hidden" },
+    dropdownSearch: { flexDirection: "row", alignItems: "center", gap: SPACING.sm, paddingHorizontal: SPACING.sm, borderBottomWidth: 1, borderBottomColor: COLORS.border },
+    dropdownRow: { flexDirection: "row", alignItems: "center", gap: SPACING.sm, paddingHorizontal: SPACING.sm, paddingVertical: 8 },
+    dropdownName: { flex: 1, fontSize: 15, fontWeight: "600", color: COLORS.text },
+    disclaimer: { textAlign: "center", color: COLORS.textMuted, fontSize: 11, lineHeight: 15, padding: SPACING.md },
+    tile: { alignItems: "center", gap: 6, paddingVertical: SPACING.md, paddingHorizontal: 8, borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.surface },
+    tilePhoto: { width: 76, height: 76, borderRadius: 38 },
+    tileInitials: { backgroundColor: COLORS.pinkLight, alignItems: "center", justifyContent: "center" },
+    tileInitialsText: { color: COLORS.primary, fontWeight: "700", fontSize: 22 },
+    tileLogo: { position: "absolute", right: -8, bottom: -4 },
+    tileName: { lineHeight: 18, marginTop: 2, fontSize: 14, fontWeight: "700", color: COLORS.text, textAlign: "center" },
+    tileCount: { color: COLORS.textSecondary, fontSize: 12 },
     bookingCard: { borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.sm, overflow: "hidden", marginBottom: 6, backgroundColor: COLORS.background },
     bookingRow: { flexDirection: "row", alignItems: "center", gap: SPACING.sm, padding: SPACING.sm },
     bookingName: { fontSize: 13, fontWeight: "600", color: COLORS.text },

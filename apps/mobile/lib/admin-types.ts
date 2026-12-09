@@ -10,6 +10,7 @@ export type AdminMember = {
   creditsRemaining: number
   singleCredits: SingleCreditsByType
   photoUrl?: string | null
+  parentEmail?: string
 }
 
 export type AdminWorker = {

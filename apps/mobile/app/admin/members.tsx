@@ -1,14 +1,14 @@
 import { PullRefreshBrand, pullTint } from "@/components/CdpLoader"
 import { CdpLoader } from "@/components/CdpLoader"
-import { useState, useCallback, useEffect } from "react"
+import { useState, useCallback, useMemo } from "react"
 import { API_BASE } from "@/lib/config"
 import { AuthImage } from "@/components/AuthImage"
 import {
-  View, Text, StyleSheet, SectionList, TextInput, TouchableOpacity,
-  Modal, ScrollView, RefreshControl, Alert, Image,
+  View, Text, StyleSheet, FlatList, TextInput, TouchableOpacity,
+  Modal, ScrollView, RefreshControl, Alert, Keyboard, useWindowDimensions,
 } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
-import { Search, ChevronDown, ChevronUp, Plus, X, Ticket, Package, Trash2, CalendarDays, Check, UserX } from "lucide-react-native"
+import { Search, ChevronDown, ChevronUp, Plus, X, Ticket, Package, Trash2, Check, ArrowLeft, Clock, UserPlus, Users } from "lucide-react-native"
 import { SPACING, RADIUS, initials } from "@/constants/theme"
 import { useColors } from "@/lib/theme-context"
 import { useAdmin } from "@/lib/admin-context"
@@ -30,35 +30,45 @@ function planDisplayStatus(plan: MemberPlan): string {
   return plan.status
 }
 
-function memberStatusLabel(
-  member: AdminMember, memberPlans: MemberPlan[], memberBookings: AdminBooking[],
-): "Active" | "Inactive" | "Lead" {
-  const activePlan = memberPlans.find((p) => planDisplayStatus(p) === "Active")
-  const totalSingle = Object.values(member.singleCredits ?? {}).reduce((s, v) => s + (v ?? 0), 0)
-  if (member.creditsRemaining > 0 || totalSingle > 0 || activePlan) return "Active"
-  const oneYearAgo = Date.now() - 365 * 24 * 60 * 60 * 1000
-  const recentBooking = memberBookings.some((b) => b.status.toLowerCase() !== "cancelled" && new Date(b.date).getTime() >= oneYearAgo)
-  const recentPlan = memberPlans.some((p) => new Date(p.purchasedAt).getTime() >= oneYearAgo)
-  if (recentBooking || recentPlan) return "Active"
-  if (memberBookings.length === 0 && memberPlans.length === 0) return "Lead"
-  return "Inactive"
+type MemberStatus = "Active" | "Idle" | "Lead"
+
+// Active: has credits to use. Idle: out of credits but has booked before. Lead: hasn't booked anything.
+function memberStatusLabel(member: AdminMember, credits: number, memberBookings: AdminBooking[]): MemberStatus {
+  const single = Object.values(member.singleCredits ?? {}).reduce((s, v) => s + (v ?? 0), 0)
+  if (credits > 0 || single > 0) return "Active"
+  return memberBookings.length > 0 ? "Idle" : "Lead"
 }
 
-function memberStatusInfo(label: "Active" | "Inactive" | "Lead", COLORS: ReturnType<typeof useColors>) {
+function memberStatusInfo(label: MemberStatus, COLORS: ReturnType<typeof useColors>) {
   if (label === "Active") return { label, bg: COLORS.greenLight, fg: COLORS.green }
   if (label === "Lead") return { label, bg: "#dbeafe", fg: "#1d4ed8" }
-  return { label, bg: COLORS.grayLight, fg: COLORS.textMuted }
+  return { label, bg: COLORS.amberLight, fg: COLORS.amber }
 }
 
-type SectionItem = { kind: "member"; member: AdminMember }
+const FILTERS: { value: MemberStatus | ""; label: string; hint: string }[] = [
+  { value: "", label: "All members", hint: "Everyone" },
+  { value: "Active", label: "Active", hint: "Has credits" },
+  { value: "Idle", label: "Idle", hint: "Out of credits, has booked before" },
+  { value: "Lead", label: "Leads", hint: "Hasn't booked anything yet" },
+]
+
+function FilterIcon({ value }: { value: MemberStatus | "" }) {
+  const COLORS = useColors()
+  const info = value ? memberStatusInfo(value, COLORS) : { bg: COLORS.primaryLight, fg: COLORS.plum }
+  const Icon = value === "Active" ? Check : value === "Idle" ? Clock : value === "Lead" ? UserPlus : Users
+  return <View style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: info.bg, alignItems: "center", justifyContent: "center" }}><Icon size={15} color={info.fg} /></View>
+}
 
 export default function AdminMembersScreen() {
   const { data, loading, refresh } = useAdmin()
   const COLORS = useColors()
   const styles = makeStyles(COLORS)
+  const { width } = useWindowDimensions()
+  const tileWidth = Math.floor((width - SPACING.md * 2 - SPACING.sm) / 2)
   const [query, setQuery] = useState("")
-  const [expanded, setExpanded] = useState<string | null>(null)
-  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({ Lead: true, Inactive: true })
+  const [filter, setFilter] = useState<MemberStatus | "">("")
+  const [filterOpen, setFilterOpen] = useState(false)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [showAddForm, setShowAddForm] = useState(false)
   const [localMembers, setLocalMembers] = useState<AdminMember[] | null>(null)
@@ -71,6 +81,23 @@ export default function AdminMembersScreen() {
     setRefreshing(false)
   }, [refresh])
 
+  // Bookings looked up by account and by email, built once rather than searched per member
+  const bookingIndex = useMemo(() => {
+    const byUser = new Map<string, AdminBooking[]>()
+    const byEmail = new Map<string, AdminBooking[]>()
+    const push = (map: Map<string, AdminBooking[]>, key: string, b: AdminBooking) => {
+      if (!key) return
+      const list = map.get(key)
+      if (list) list.push(b)
+      else map.set(key, [b])
+    }
+    for (const b of data?.bookings ?? []) {
+      push(byUser, b.userId, b)
+      push(byEmail, (b.clientEmail ?? "").toLowerCase(), b)
+    }
+    return { byUser, byEmail }
+  }, [data?.bookings])
+
   if (loading) {
     return (
       <SafeAreaView style={styles.safe} edges={["top"]}>
@@ -80,46 +107,47 @@ export default function AdminMembersScreen() {
   }
 
   const members = localMembers ?? data?.members ?? []
-  const bookings = data?.bookings ?? []
   const plans = localPlans ?? data?.plans ?? []
   const packages = data?.packages ?? []
 
-  const q = query.trim().toLowerCase()
-
-  function memberBookings(m: AdminMember) { return bookings.filter((b) => b.userId === m.userId || b.clientEmail.toLowerCase() === m.email.toLowerCase()) }
+  function memberBookings(m: AdminMember) {
+    const mine = (m.userId && bookingIndex.byUser.get(m.userId)) || []
+    const byEmail = (m.email && bookingIndex.byEmail.get(m.email.toLowerCase())) || []
+    return Array.from(new Set([...mine, ...byEmail]))
+  }
   function memberPlans(m: AdminMember) { return plans.filter((p) => p.userId === m.userId) }
   function creditsFor(m: AdminMember) { return localCredits[m.id] ?? m.creditsRemaining }
 
-  // Group members by status
-  const grouped: Record<"Active" | "Inactive" | "Lead", AdminMember[]> = { Active: [], Inactive: [], Lead: [] }
-  for (const m of members) {
-    if (q && !m.name.toLowerCase().includes(q) && !m.email.toLowerCase().includes(q)) continue
+  const rows = members.map((m) => ({ member: m, status: memberStatusLabel(m, creditsFor(m), memberBookings(m)) }))
+  const q = query.trim().toLowerCase()
+  const visible = rows
+    .filter((r) => (!filter || r.status === filter) && (!q || r.member.name.toLowerCase().includes(q) || r.member.email.toLowerCase().includes(q)))
+    .sort((a, b) => lastNameKey(a.member.name || a.member.email).localeCompare(lastNameKey(b.member.name || b.member.email)))
+  const countFor = (value: MemberStatus | "") => (value ? rows.filter((r) => r.status === value).length : rows.length)
+  const current = FILTERS.find((f) => f.value === filter)!
+
+  const selected = rows.find((r) => r.member.id === selectedId)
+  if (selected) {
+    const m = selected.member
     const credits = creditsFor(m)
-    const label = memberStatusLabel({ ...m, creditsRemaining: credits }, memberPlans(m), memberBookings(m))
-    grouped[label].push(m)
+    return (
+      <SafeAreaView style={styles.safe} edges={["top"]}>
+        <ScrollView contentInsetAdjustmentBehavior="automatic" automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={styles.detailBody}>
+          <TouchableOpacity style={styles.backBtn} onPress={() => setSelectedId(null)} activeOpacity={0.7}>
+            <ArrowLeft size={16} color={COLORS.accent} /><Text style={styles.backText}>All members</Text>
+          </TouchableOpacity>
+          <MemberCard
+            key={m.id}
+            member={m} credits={credits} plans={memberPlans(m)} bookings={memberBookings(m)} packages={packages}
+            statusInfo={memberStatusInfo(selected.status, COLORS)}
+            onCreditsChange={(id, val) => setLocalCredits((prev) => ({ ...prev, [id]: val }))}
+            onPlanAdded={(plan, creditsAdded) => { setLocalPlans((prev) => [plan, ...(prev ?? plans)]); setLocalCredits((prev) => ({ ...prev, [m.id]: credits + creditsAdded })) }}
+            onPlanRemoved={(planId, deducted) => { setLocalPlans((prev) => (prev ?? plans).filter((p) => p.id !== planId)); setLocalCredits((prev) => ({ ...prev, [m.id]: Math.max(0, credits - deducted) })) }}
+          />
+        </ScrollView>
+      </SafeAreaView>
+    )
   }
-
-  // Sort each group by last name
-  const byLastName = (a: AdminMember, b: AdminMember) => lastNameKey(a.name || a.email).localeCompare(lastNameKey(b.name || b.email))
-
-  const sections: { title: string; icon: "active" | "inactive" | "lead"; collapsed?: boolean; onToggle?: () => void; data: SectionItem[] }[] = []
-
-  for (const label of ["Active", "Lead", "Inactive"] as const) {
-    const sorted = [...grouped[label]].sort(byLastName)
-    if (sorted.length > 0) {
-      const collapsed = !!collapsedSections[label]
-      sections.push({
-        title: `${label === "Lead" ? "Leads" : label} (${sorted.length})`,
-        icon: label.toLowerCase() as "active" | "inactive" | "lead",
-        collapsed,
-        onToggle: () => setCollapsedSections((prev) => ({ ...prev, [label]: !prev[label] })),
-        data: collapsed ? [] : sorted.map((m) => ({ kind: "member" as const, member: m })),
-      })
-    }
-  }
-
-  const totalMembers = members.length
-  const isEmpty = sections.length === 0
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
@@ -136,38 +164,70 @@ export default function AdminMembersScreen() {
         </TouchableOpacity>
       </View>
 
+      <TouchableOpacity
+        style={[styles.filterSelect, filterOpen && { borderColor: COLORS.plum }]}
+        onPress={() => { Keyboard.dismiss(); setFilterOpen((v) => !v) }}
+        activeOpacity={0.7}
+        accessibilityRole="button"
+        accessibilityLabel={`Filter members: ${current.label}`}
+        accessibilityState={{ expanded: filterOpen }}
+      >
+        <FilterIcon value={filter} />
+        <Text style={styles.filterSelectText}>{current.label}</Text>
+        <Text style={styles.filterCount}>{countFor(filter)}</Text>
+        {filterOpen ? <ChevronUp size={18} color={COLORS.textMuted} /> : <ChevronDown size={18} color={COLORS.textMuted} />}
+      </TouchableOpacity>
+      {filterOpen && (
+        <View style={styles.dropdown}>
+          {FILTERS.map((f) => (
+            <TouchableOpacity key={f.label} style={[styles.dropdownRow, f.value === filter && { backgroundColor: COLORS.primaryLight }]} onPress={() => { setFilter(f.value); setFilterOpen(false) }} activeOpacity={0.7} accessibilityRole="button" accessibilityState={{ selected: f.value === filter }}>
+              <FilterIcon value={f.value} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.name}>{f.label}</Text>
+                <Text style={styles.email}>{f.hint}</Text>
+              </View>
+              <Text style={styles.filterCount}>{countFor(f.value)}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
+
       <PullRefreshBrand refreshing={refreshing} />
-      <SectionList contentInsetAdjustmentBehavior="automatic"
-        sections={sections}
-        keyExtractor={(item) => item.kind === "pending" ? item.user.id : item.member.id}
-        contentContainerStyle={[styles.list, isEmpty && { flex: 1 }]}
+      <FlatList contentInsetAdjustmentBehavior="automatic"
+        data={visible}
+        keyExtractor={(item) => item.member.id}
+        numColumns={2}
+        columnWrapperStyle={{ gap: SPACING.sm }}
+        contentContainerStyle={styles.grid}
+        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={pullTint(COLORS.primary)} colors={[COLORS.primary]} />}
-        stickySectionHeadersEnabled={false}
-        renderSectionHeader={({ section }) => (
-          <SectionHeader title={section.title} icon={section.icon} collapsed={section.collapsed} onToggle={section.onToggle} COLORS={COLORS} styles={styles} />
-        )}
-        ItemSeparatorComponent={() => <View style={styles.separator} />}
-        SectionSeparatorComponent={() => <View style={{ height: SPACING.sm }} />}
-        ListEmptyComponent={
-          <View style={styles.emptyWrap}>
-            <Text style={styles.empty}>{totalMembers === 0 ? "No members yet." : "No members match your search."}</Text>
-          </View>
-        }
+        ListEmptyComponent={<Text style={styles.empty}>{members.length === 0 ? "No members yet." : "No members match."}</Text>}
         renderItem={({ item }) => {
           const m = item.member
-          const mPlans = memberPlans(m); const mBookings = memberBookings(m)
-          const credits = creditsFor(m)
-          const label = memberStatusLabel({ ...m, creditsRemaining: credits }, mPlans, mBookings)
-          const statusInfo = memberStatusInfo(label, COLORS)
-          const isOpen = expanded === m.id
+          const info = memberStatusInfo(item.status, COLORS)
+          const singles = (["90", "60", "45", "30"] as const).filter((min) => (m.singleCredits as Record<string, number>)?.[min])
           return (
-            <MemberCard
-              member={m} credits={credits} plans={mPlans} bookings={mBookings} packages={packages}
-              statusInfo={statusInfo} isOpen={isOpen} onToggle={() => setExpanded(isOpen ? null : m.id)}
-              onCreditsChange={(id, val) => setLocalCredits((prev) => ({ ...prev, [id]: val }))}
-              onPlanAdded={(plan, creditsAdded) => { setLocalPlans((prev) => [plan, ...(prev ?? plans)]); setLocalCredits((prev) => ({ ...prev, [m.id]: credits + creditsAdded })) }}
-              onPlanRemoved={(planId, deducted) => { setLocalPlans((prev) => (prev ?? plans).filter((p) => p.id !== planId)); setLocalCredits((prev) => ({ ...prev, [m.id]: Math.max(0, credits - deducted) })) }}
-            />
+            <TouchableOpacity style={[styles.tile, { width: tileWidth }]} onPress={() => { Keyboard.dismiss(); setFilterOpen(false); setSelectedId(m.id) }} activeOpacity={0.7}>
+              {m.photoUrl ? <AuthImage path={m.photoUrl} style={styles.tilePhoto} /> : <View style={[styles.tilePhoto, styles.tileInitials]}><Text style={styles.tileInitialsText}>{initials(m.name || m.email || "?")}</Text></View>}
+              <Text style={styles.tileName} numberOfLines={2}>{m.name || "(no name)"}</Text>
+              <Text style={styles.email} numberOfLines={1}>{m.email}</Text>
+              <View style={styles.tileBadges}>
+                <View style={[styles.badge, { backgroundColor: info.bg }]}><Text style={[styles.badgeText, { color: info.fg }]}>{info.label}</Text></View>
+                <View style={[styles.badge, { backgroundColor: COLORS.primaryLight, flexDirection: "row", gap: 3 }]}>
+                  <Ticket size={10} color={COLORS.accent} />
+                  <Text style={[styles.badgeText, { color: COLORS.plum }]}>{creditsFor(m)}</Text>
+                </View>
+                {singles.map((min) => {
+                  const count = (m.singleCredits as Record<string, number>)[min]
+                  return (
+                    <View key={min} style={[styles.badge, { backgroundColor: COLORS.primaryLight }]}>
+                      <Text style={[styles.badgeText, { color: COLORS.plum }]}>{count > 1 ? `${count} × ` : ""}{min} min</Text>
+                    </View>
+                  )
+                })}
+              </View>
+            </TouchableOpacity>
           )
         }}
       />
@@ -179,41 +239,16 @@ export default function AdminMembersScreen() {
   )
 }
 
-function SectionHeader({ title, icon, collapsed, onToggle, COLORS, styles }: {
-  title: string; icon: string; collapsed?: boolean; onToggle?: () => void
-  COLORS: ReturnType<typeof useColors>; styles: ReturnType<typeof makeStyles>
-}) {
-  const iconEl = icon === "active"
-    ? <Check size={14} color={COLORS.green} />
-    : icon === "lead"
-    ? <UserX size={14} color="#1d4ed8" />
-    : <UserX size={14} color={COLORS.textMuted} />
-
-  const inner = (
-    <View style={styles.sectionHeaderRow}>
-      {iconEl}
-      <Text style={[styles.sectionHeaderText, { flex: 1 }]}>{title}</Text>
-      {onToggle && (collapsed ? <ChevronDown size={14} color={COLORS.textMuted} /> : <ChevronUp size={14} color={COLORS.textMuted} />)}
-    </View>
-  )
-
-  if (onToggle) {
-    return <TouchableOpacity onPress={onToggle} activeOpacity={0.7}>{inner}</TouchableOpacity>
-  }
-  return inner
-}
-
-
 type MemberCardProps = {
   member: AdminMember; credits: number; plans: MemberPlan[]; bookings: AdminBooking[]
   packages: DancePackage[]; statusInfo: { label: string; bg: string; fg: string }
-  isOpen: boolean; onToggle: () => void
   onCreditsChange: (id: string, val: number) => void
   onPlanAdded: (plan: MemberPlan, creditsAdded: number) => void
   onPlanRemoved: (planId: string, deducted: number) => void
 }
 
-function MemberCard({ member: m, credits, plans, bookings, packages, statusInfo, isOpen, onToggle, onCreditsChange, onPlanAdded, onPlanRemoved }: MemberCardProps) {
+function MemberCard({ member: m, credits, plans, bookings, packages, statusInfo, onCreditsChange, onPlanAdded, onPlanRemoved }: MemberCardProps) {
+  const goalList = (m.goals ?? "").split("\n").map((g) => g.trim()).filter(Boolean).map(parseGoal)
   const COLORS = useColors()
   const styles = makeStyles(COLORS)
   const [selectedPkg, setSelectedPkg] = useState("")
@@ -284,10 +319,11 @@ function MemberCard({ member: m, credits, plans, bookings, packages, statusInfo,
   }
 
   return (
-    <View style={styles.card}>
-      <TouchableOpacity style={styles.cardHeader} onPress={onToggle} activeOpacity={0.7}>
+    <View style={{ gap: SPACING.md }}>
+      <View style={styles.card}>
+      <View style={[styles.cardHeader, { flexWrap: "wrap" }]}>
         {m.photoUrl ? <AuthImage path={m.photoUrl} style={styles.avatar} /> : <View style={styles.avatar}><Text style={styles.avatarText}>{initials(m.name || m.email || "?")}</Text></View>}
-        <View style={{ flex: 1, minWidth: 0 }}>
+        <View style={{ flex: 1, minWidth: 180 }}>
           <Text style={styles.name} numberOfLines={1}>{m.name || "(no name)"}</Text>
           <Text style={styles.email} numberOfLines={1}>{m.email}</Text>
         </View>
@@ -308,20 +344,31 @@ function MemberCard({ member: m, credits, plans, bookings, packages, statusInfo,
             </View>
           )
         })}
-        {isOpen ? <ChevronUp size={16} color={COLORS.textMuted} /> : <ChevronDown size={16} color={COLORS.textMuted} />}
-      </TouchableOpacity>
+      </View>
 
-      {isOpen && (
-        <View style={styles.expanded}>
-          <View style={styles.divider} />
-          {(m.phone || m.goals) ? (
-            <View style={styles.section}>
-              {m.phone ? <InfoRow label="Phone" value={formatPhone(m.phone)} /> : null}
-              {m.goals ? <InfoRow label="Goals" value={m.goals} /> : null}
-            </View>
-          ) : null}
-          <View style={styles.section}>
-            <View style={styles.sectionHeader}><Package size={14} color={COLORS.textMuted} /><Text style={styles.sectionTitle}>Assign a plan</Text></View>
+      </View>
+
+          <View style={styles.panel}>
+            <Text style={styles.sectionTitle}>Info</Text>
+            <InfoRow label="Email" value={m.email} />
+            <InfoRow label="Phone" value={m.phone ? formatPhone(m.phone) : "Not added"} />
+            {m.parentEmail ? <InfoRow label="Parent email" value={m.parentEmail} /> : null}
+          </View>
+          <View style={styles.panel}>
+            <Text style={styles.sectionTitle}>Training goals</Text>
+            {goalList.length === 0 ? <Text style={styles.hint}>No goals added yet.</Text> : (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: SPACING.sm }}>
+                {goalList.map((g, i) => (
+                  <View key={`${g.text}-${i}`} style={styles.goalTile}>
+                    <View style={styles.goalIcon}><Text style={{ fontSize: 17 }}>{g.icon}</Text></View>
+                    <Text style={styles.goalText}>{g.text}</Text>
+                  </View>
+                ))}
+              </ScrollView>
+            )}
+          </View>
+          <View style={styles.panel}>
+            <Text style={styles.sectionTitle}>Assign a plan</Text>
             <TouchableOpacity style={styles.picker} onPress={() => setPkgPickerOpen(true)} activeOpacity={0.7}>
               <Text style={{ color: selectedPkg ? COLORS.text : COLORS.textMuted, fontSize: 14, flex: 1 }}>
                 {selectedPkg ? packages.find((p) => p.id === selectedPkg)?.name ?? "Select package…" : "Select package…"}
@@ -333,10 +380,7 @@ function MemberCard({ member: m, credits, plans, bookings, packages, statusInfo,
             </TouchableOpacity>
             <Text style={styles.hint}>Assigning a plan adds its sessions as credits to the member's account.</Text>
           </View>
-          {plans.length > 0 && (
-            <GroupedPlanHistory plans={plans} credits={credits} saving={saving} onRemove={removePlan} COLORS={COLORS} styles={styles} />
-          )}
-          <View style={styles.section}>
+          <View style={styles.panel}>
             <Text style={styles.sectionTitle}>Add single session</Text>
             <View style={styles.btnRow}>
               {(["90 min", "60 min", "45 min", "30 min"] as const).map((label) => (
@@ -347,7 +391,7 @@ function MemberCard({ member: m, credits, plans, bookings, packages, statusInfo,
               ))}
             </View>
           </View>
-          <View style={styles.section}>
+          <View style={styles.panel}>
             <Text style={styles.sectionTitle}>Set credit balance</Text>
             <View style={styles.inputRow}>
               <TextInput style={styles.numberInput} keyboardType="number-pad" placeholder={String(credits)} placeholderTextColor={COLORS.textMuted} value={editCredits} onChangeText={setEditCredits} />
@@ -357,39 +401,14 @@ function MemberCard({ member: m, credits, plans, bookings, packages, statusInfo,
               <Text style={styles.hint}>Current: {credits}</Text>
             </View>
           </View>
-          <View style={styles.section}>
+          <GroupedPlanHistory plans={plans} credits={credits} saving={saving} onRemove={removePlan} COLORS={COLORS} styles={styles} />
+          <View style={styles.panel}>
             <TouchableOpacity style={styles.collapseRow} onPress={() => setBookingsExpanded((v) => !v)} activeOpacity={0.7}>
-              <CalendarDays size={14} color={COLORS.textMuted} />
-              <Text style={styles.sectionTitle}>Booking history ({bookings.length})</Text>
+              <Text style={[styles.sectionTitle, { flex: 1 }]}>Booking history ({bookings.length})</Text>
               {bookingsExpanded ? <ChevronUp size={14} color={COLORS.textMuted} /> : <ChevronDown size={14} color={COLORS.textMuted} />}
             </TouchableOpacity>
-            {bookingsExpanded && (
-              bookings.length === 0 ? <Text style={styles.hint}>No bookings yet.</Text> : bookings.map((b) => {
-                const sl = (b.status ?? "").toLowerCase()
-                const isPastBooking = b.utcDatetime
-                  ? new Date(b.utcDatetime) <= new Date()
-                  : b.date && b.time ? fallbackUtcMs(b.date, b.time) <= Date.now() : b.date ? new Date(b.date) <= new Date() : false
-                const displayStatus = sl === "confirmed" && isPastBooking ? "Completed" : (b.status ?? sl)
-                const dsl = displayStatus.toLowerCase()
-                const bg = dsl === "confirmed" ? COLORS.primaryLight : dsl === "completed" ? COLORS.grayLight : dsl.startsWith("cancelled") ? COLORS.redLight : COLORS.grayLight
-                const fg = dsl === "confirmed" ? COLORS.primary : dsl === "completed" ? COLORS.textMuted : dsl.startsWith("cancelled") ? COLORS.red : COLORS.textMuted
-                const sessionLabel = b.sessionType === "private-30" ? "30 min" : b.sessionType === "private-45" ? "45 min" : b.sessionType === "private-90" ? "90 min" : "60 min"
-                const creditLabel = b.singleCreditUsed ? "Single" : "Pack"
-                return (
-                  <View key={b.id} style={styles.bookingItem}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.bookingName}>{b.prepMasterName || "PrepMaster"}</Text>
-                      <Text style={styles.bookingMeta}>{b.date}{b.time ? ` · ${formatTime(b.time, b.utcDatetime)}` : ""}</Text>
-                      <Text style={styles.bookingMeta}>{sessionLabel} · {creditLabel}</Text>
-                    </View>
-                    <View style={[styles.badge, { backgroundColor: bg }]}><Text style={[styles.badgeText, { color: fg }]}>{displayStatus}</Text></View>
-                  </View>
-                )
-              })
-            )}
+            {bookingsExpanded && <BookingHistory bookings={bookings} COLORS={COLORS} styles={styles} />}
           </View>
-        </View>
-      )}
 
       <Modal visible={pkgPickerOpen} transparent animationType="slide">
         <TouchableOpacity style={styles.overlay} onPress={() => setPkgPickerOpen(false)} activeOpacity={1}>
@@ -407,6 +426,108 @@ function MemberCard({ member: m, credits, plans, bookings, packages, statusInfo,
   )
 }
 
+const HISTORY_STATUS_GROUPS = ["pending", "confirmed", "completed", "cancelled", "other"] as const
+const SESSION_TYPE_LABELS: Record<string, string> = {
+  "pack-hour": "Pack hour", "private-30": "30 min per-private", "private-45": "45 min per-private",
+  "private-60": "60 min per-private", "private-90": "90 min per-private",
+}
+
+// Same layout as the PrepMaster booking history: month chips, then grouped by status
+function BookingHistory({ bookings, COLORS, styles }: {
+  bookings: AdminBooking[]; COLORS: ReturnType<typeof useColors>; styles: ReturnType<typeof makeStyles>
+}) {
+  const [filterMonth, setFilterMonth] = useState("")
+  const [openId, setOpenId] = useState<string | null>(null)
+
+  if (bookings.length === 0) return <Text style={styles.hint}>No bookings yet.</Text>
+
+  const statusOf = (b: AdminBooking) => {
+    const s = (b.status ?? "").toLowerCase()
+    const past = b.utcDatetime
+      ? new Date(b.utcDatetime) <= new Date()
+      : b.date && b.time ? fallbackUtcMs(b.date, b.time) <= Date.now() : b.date ? new Date(b.date) <= new Date() : false
+    return s === "confirmed" && past ? "completed" : s
+  }
+  const groupOf = (status: string) =>
+    status.startsWith("cancelled") ? "cancelled" : status === "pending" || status === "confirmed" || status === "completed" ? status : "other"
+
+  const months = Array.from(new Set(bookings.map((b) => b.date?.slice(0, 7)).filter(Boolean))).sort().reverse()
+  const shown = (filterMonth ? bookings.filter((b) => b.date?.startsWith(filterMonth)) : bookings)
+    .slice().sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""))
+  const groups = HISTORY_STATUS_GROUPS
+    .map((key) => ({ key, items: shown.filter((b) => groupOf(statusOf(b)) === key) }))
+    .filter((g) => g.items.length > 0)
+
+  return (
+    <>
+      {months.length > 1 && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+          {["", ...months].map((month) => (
+            <TouchableOpacity key={month || "all"} style={[styles.filterChip, filterMonth === month && styles.filterChipActive]} onPress={() => setFilterMonth(month)} activeOpacity={0.7}>
+              <Text style={[styles.filterChipText, filterMonth === month && { color: COLORS.plum }]}>
+                {month ? new Date(month + "-01T12:00:00").toLocaleDateString("en-US", { month: "short", year: "numeric" }) : "All"}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+      )}
+      {groups.map((g) => (
+        <View key={g.key}>
+          <Text style={styles.historyGroupLabel}>{g.key} ({g.items.length})</Text>
+          {g.items.map((b) => {
+            const isOpen = openId === b.id
+            const status = statusOf(b)
+            const bg = status === "confirmed" ? COLORS.primaryLight : status.startsWith("cancelled") ? COLORS.redLight : COLORS.grayLight
+            const fg = status === "confirmed" ? COLORS.primary : status.startsWith("cancelled") ? COLORS.red : COLORS.textMuted
+            const type = b.sessionType ? SESSION_TYPE_LABELS[b.sessionType] ?? b.sessionType : ""
+            const time = b.time ? formatTime(b.time, b.utcDatetime) : ""
+            const cells: [string, string][] = [
+              ["PrepMaster", b.prepMasterName || "—"],
+              ["Credit used", b.singleCreditUsed ? "Single" : "Pack"],
+              ["Date", b.date || "—"],
+              ["Time", time || "—"],
+              ["Session type", type || "—"],
+              ["Status", b.status],
+              ...(b.utcDatetime ? [["Timezone", Intl.DateTimeFormat().resolvedOptions().timeZone] as [string, string]] : []),
+            ]
+            return (
+              <View key={b.id} style={styles.bookingCard}>
+                <TouchableOpacity style={styles.bookingRow} onPress={() => setOpenId(isOpen ? null : b.id)} activeOpacity={0.7}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.bookingName}>{b.prepMasterName || "PrepMaster"}</Text>
+                    <Text style={styles.bookingMeta}>{b.date}{time ? ` · ${time}` : ""}</Text>
+                    {type ? <Text style={styles.bookingSessionType}>{type}</Text> : null}
+                  </View>
+                  <View style={[styles.badge, { backgroundColor: bg }]}><Text style={[styles.badgeText, { color: fg }]}>{status}</Text></View>
+                  {isOpen ? <ChevronUp size={12} color={COLORS.textMuted} /> : <ChevronDown size={12} color={COLORS.textMuted} />}
+                </TouchableOpacity>
+                {isOpen && (
+                  <View style={styles.bookingDetail}>
+                    <View style={styles.detailGrid}>
+                      {cells.map(([label, value]) => (
+                        <View key={label} style={styles.detailCell}>
+                          <Text style={styles.detailCellLabel}>{label}</Text>
+                          <Text style={styles.detailCellValue}>{value}</Text>
+                        </View>
+                      ))}
+                    </View>
+                    {b.notes ? (
+                      <View style={styles.notesBox}>
+                        <Text style={styles.detailCellLabel}>Notes</Text>
+                        <Text style={styles.detailCellValue}>{b.notes}</Text>
+                      </View>
+                    ) : <Text style={styles.noNotes}>No notes on this booking.</Text>}
+                  </View>
+                )}
+              </View>
+            )
+          })}
+        </View>
+      ))}
+    </>
+  )
+}
+
 const PLAN_STATUS_ORDER = ["Active", "Expired", "Used"] as const
 
 function GroupedPlanHistory({ plans, credits, saving, onRemove, COLORS, styles }: {
@@ -417,8 +538,9 @@ function GroupedPlanHistory({ plans, credits, saving, onRemove, COLORS, styles }
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({ Used: true })
 
   return (
-    <View style={styles.section}>
+    <View style={styles.panel}>
       <Text style={styles.sectionTitle}>Plan history ({plans.length})</Text>
+      {plans.length === 0 ? <Text style={styles.hint}>No plans yet.</Text> : null}
       {PLAN_STATUS_ORDER.map((group) => {
         const groupPlans = plans.filter((p) => planDisplayStatus(p) === group)
         if (groupPlans.length === 0) return null
@@ -477,6 +599,13 @@ function formatPhone(raw: string): string {
   const d = digits.startsWith("1") && digits.length === 11 ? digits.slice(1) : digits
   if (d.length === 10) return `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}`
   return raw
+}
+
+// Same format the dancer's profile saves: one goal per line, optionally led by an icon
+const GOAL_ICONS = ["🎯", "🌀", "🤸", "🩰", "💃", "🔥", "💪", "🏆", "⭐", "✨", "🎭", "🎵"]
+function parseGoal(line: string): { icon: string; text: string } {
+  for (const ic of GOAL_ICONS) if (line.startsWith(ic)) return { icon: ic, text: line.slice(ic.length).trim() || line }
+  return { icon: "🎯", text: line }
 }
 
 function InfoRow({ label, value }: { label: string; value: string }) {
@@ -547,11 +676,25 @@ function makeStyles(COLORS: ReturnType<typeof useColors>) {
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: COLORS.background },
     center: { flex: 1, justifyContent: "center", alignItems: "center" },
-    toolbar: { flexDirection: "row", gap: SPACING.sm, margin: SPACING.md, alignItems: "center" },
+    toolbar: { flexDirection: "row", gap: SPACING.sm, marginHorizontal: SPACING.md, marginVertical: SPACING.sm, alignItems: "center" },
     searchRow: { flexDirection: "row", alignItems: "center", backgroundColor: COLORS.surface, borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.border, paddingHorizontal: SPACING.sm },
     searchInput: { flex: 1, height: 40, fontSize: 14, color: COLORS.text },
     addBtn: { backgroundColor: COLORS.primary, width: 40, height: 40, borderRadius: RADIUS.md, alignItems: "center", justifyContent: "center" },
-    list: { paddingHorizontal: SPACING.md, paddingBottom: 80 },
+    grid: { paddingHorizontal: SPACING.md, paddingBottom: 100, paddingTop: SPACING.xs, gap: SPACING.sm },
+    filterSelect: { flexDirection: "row", alignItems: "center", gap: SPACING.sm, marginHorizontal: SPACING.md, marginBottom: SPACING.sm, paddingHorizontal: SPACING.sm, height: 44, borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.surface },
+    filterSelectText: { flex: 1, fontSize: 14, fontWeight: "600", color: COLORS.text },
+    filterCount: { fontSize: 12, color: COLORS.textMuted },
+    dropdown: { marginHorizontal: SPACING.md, marginBottom: SPACING.sm, borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.surface, overflow: "hidden" },
+    dropdownRow: { flexDirection: "row", alignItems: "center", gap: SPACING.sm, paddingHorizontal: SPACING.sm, paddingVertical: 8 },
+    tile: { alignItems: "center", gap: 6, paddingVertical: SPACING.md, paddingHorizontal: 8, borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.surface },
+    tilePhoto: { width: 76, height: 76, borderRadius: 38 },
+    tileInitials: { backgroundColor: COLORS.pinkLight, alignItems: "center", justifyContent: "center" },
+    tileInitialsText: { color: COLORS.primary, fontWeight: "700", fontSize: 22 },
+    tileName: { lineHeight: 18, marginTop: 2, fontSize: 14, fontWeight: "700", color: COLORS.text, textAlign: "center" },
+    tileBadges: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 4 },
+    detailBody: { padding: SPACING.md, gap: SPACING.sm, paddingBottom: 100 },
+    backBtn: { flexDirection: "row", alignItems: "center", gap: 4, marginBottom: 4 },
+    backText: { fontSize: 14, fontWeight: "500", color: COLORS.plum },
     separator: { height: SPACING.sm },
     emptyWrap: { flex: 1, justifyContent: "center", alignItems: "center" },
     empty: { fontSize: 14, color: COLORS.textMuted, textAlign: "center", marginTop: SPACING.xl },
@@ -575,6 +718,10 @@ function makeStyles(COLORS: ReturnType<typeof useColors>) {
     section: { marginBottom: SPACING.md, gap: 6 },
     sectionHeader: { flexDirection: "row", alignItems: "center", gap: 5 },
     sectionTitle: { fontSize: 13, fontWeight: "600", color: COLORS.text },
+    panel: { backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.lg, padding: SPACING.md, gap: SPACING.sm },
+    goalTile: { width: 140, minHeight: 100, backgroundColor: COLORS.background, borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.md, padding: SPACING.md, gap: SPACING.sm },
+    goalIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: COLORS.primaryLight, alignItems: "center", justifyContent: "center" },
+    goalText: { fontSize: 14, fontWeight: "700", color: COLORS.text, lineHeight: 19 },
     infoRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 3 },
     infoLabel: { fontSize: 13, color: COLORS.textMuted },
     infoValue: { fontSize: 13, color: COLORS.text, fontWeight: "500", flex: 1, textAlign: "right" },
@@ -593,7 +740,20 @@ function makeStyles(COLORS: ReturnType<typeof useColors>) {
     inputRow: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
     numberInput: { borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.sm, padding: SPACING.sm, width: 80, fontSize: 14, color: COLORS.text, backgroundColor: COLORS.background },
     collapseRow: { flexDirection: "row", alignItems: "center", gap: 5 },
-    bookingItem: { flexDirection: "row", alignItems: "center", gap: SPACING.sm, borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.sm, padding: SPACING.sm, backgroundColor: COLORS.background },
+    bookingCard: { borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.sm, overflow: "hidden", marginBottom: 6, backgroundColor: COLORS.background },
+    bookingRow: { flexDirection: "row", alignItems: "center", gap: SPACING.sm, padding: SPACING.sm },
+    bookingSessionType: { fontSize: 11, color: COLORS.plum, marginTop: 2, fontWeight: "500" },
+    bookingDetail: { borderTopWidth: 1, borderTopColor: COLORS.border, padding: SPACING.sm, gap: SPACING.sm, backgroundColor: COLORS.surface },
+    detailGrid: { flexDirection: "row", flexWrap: "wrap", gap: SPACING.sm },
+    detailCell: { flex: 1, minWidth: "40%" },
+    detailCellLabel: { fontSize: 10, color: COLORS.textMuted },
+    detailCellValue: { fontSize: 13, fontWeight: "500", color: COLORS.text, marginTop: 1 },
+    notesBox: { borderWidth: 1, borderColor: COLORS.border, borderRadius: RADIUS.sm, padding: SPACING.sm, backgroundColor: COLORS.background },
+    noNotes: { fontSize: 11, color: COLORS.textMuted, fontStyle: "italic" },
+    historyGroupLabel: { fontSize: 10, fontWeight: "700", color: COLORS.textMuted, letterSpacing: 0.8, textTransform: "uppercase", marginBottom: 6 },
+    filterChip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: RADIUS.full, borderWidth: 1, borderColor: COLORS.border, marginRight: 6, backgroundColor: COLORS.background },
+    filterChipActive: { borderColor: COLORS.plum, backgroundColor: COLORS.primaryLight },
+    filterChipText: { fontSize: 12, fontWeight: "500", color: COLORS.textMuted },
     bookingName: { fontSize: 13, fontWeight: "600", color: COLORS.text },
     bookingMeta: { fontSize: 11, color: COLORS.textMuted, marginTop: 1 },
     overlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.4)", justifyContent: "flex-end" },
