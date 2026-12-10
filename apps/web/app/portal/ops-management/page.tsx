@@ -51,6 +51,7 @@ export default async function OpsManagementPage() {
       subtitleSuffix="company-wide"
       apiEndpoint="/api/portal/ops-management"
       enableDayView
+      showAddresses
     />
   )
 }

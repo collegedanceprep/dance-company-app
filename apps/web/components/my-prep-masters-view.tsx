@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useCallback, useMemo } from "react"
-import { ChevronDown, ChevronLeft, ChevronRight, Users, CalendarDays, Calendar, Search, X, ArrowUpDown } from "lucide-react"
+import { ChevronDown, ChevronLeft, ChevronRight, Users, CalendarDays, Calendar, Search, X, ArrowUpDown, MapPin, Copy } from "lucide-react"
 import { cn } from "@/lib/utils"
 import type { PrepMaster, PrepMasterBooking } from "@/lib/airtable"
 import { Badge } from "@/components/ui/badge"
@@ -23,6 +23,8 @@ type Props = {
   subtitleSuffix?: string
   apiEndpoint?: string
   enableDayView?: boolean
+  /** Adds an Addresses tab (name, school, mailing address) — for the ops team, who send PrepMasters gifts. */
+  showAddresses?: boolean
   canDeactivate?: boolean
 }
 
@@ -100,6 +102,7 @@ export function MyPrepMastersView({
   subtitleSuffix = "on your team",
   apiEndpoint = "/api/portal/my-prep-masters",
   enableDayView = false,
+  showAddresses = false,
   canDeactivate = false,
 }: Props) {
   const [team, setTeam] = useState<TeamEntry[]>(initialTeam)
@@ -110,7 +113,7 @@ export function MyPrepMastersView({
   const [selectedRD, setSelectedRD] = useState(initialRdName)
   const [statusFilter, setStatusFilter] = useState<"all" | "pending" | "confirmed" | "completed" | "canceled">("all")
   const [search, setSearch] = useState("")
-  const [view, setView] = useState<"day" | "calendar" | "prepmaster">(enableDayView ? "day" : "prepmaster")
+  const [view, setView] = useState<"day" | "calendar" | "prepmaster" | "addresses">(enableDayView ? "day" : "prepmaster")
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc")
   // Days default to collapsed — this tracks the ones explicitly opened.
   const [openDays, setOpenDays] = useState<Set<string>>(new Set())
@@ -297,7 +300,7 @@ export function MyPrepMastersView({
       )}
 
       {/* Month nav + stats */}
-      <div className="flex flex-col gap-4 rounded-xl border bg-card p-4">
+      <div className={cn("flex flex-col gap-4 rounded-xl border bg-card p-4", view === "addresses" && "hidden")}>
         <div className="flex items-center justify-between">
           <span className="font-semibold">{MONTHS[month - 1]} {year}</span>
           <div className="flex gap-1">
@@ -388,6 +391,18 @@ export function MyPrepMastersView({
             >
               <Users className="size-3.5" /> By PrepMaster
             </button>
+            {showAddresses && (
+              <button
+                type="button"
+                onClick={() => setView("addresses")}
+                className={cn(
+                  "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+                  view === "addresses" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
+                )}
+              >
+                <MapPin className="size-3.5" /> Addresses
+              </button>
+            )}
           </div>
           {view === "day" && (
             <button
@@ -530,6 +545,8 @@ export function MyPrepMastersView({
             </div>
           )}
         </div>
+      ) : view === "addresses" ? (
+        <AddressList entries={team} search={search} />
       ) : view === "day" ? (
         loading ? (
           <div className="flex items-center justify-center py-12 text-muted-foreground text-sm">
@@ -776,6 +793,66 @@ export function MyPrepMastersView({
           ))}
         </div>
       )}
+    </div>
+  )
+}
+
+function AddressList({ entries, search }: { entries: TeamEntry[]; search: string }) {
+  const q = search.trim().toLowerCase()
+  const people = entries
+    .map((e) => e.pm)
+    .filter((pm) => !q || pm.name.toLowerCase().includes(q) || pm.university.toLowerCase().includes(q))
+    .sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name))
+
+  async function copy(text: string, what: string) {
+    try { await navigator.clipboard.writeText(text); toast.success(`${what} copied`) }
+    catch { toast.error("Couldn't copy — select the text instead") }
+  }
+  const all = people
+    .filter((pm) => pm.active && pm.address)
+    .map((pm) => `${pm.name}\n${pm.address}`)
+    .join("\n\n")
+  const missing = people.filter((pm) => pm.active && !pm.address).length
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-muted-foreground">
+          {people.length} PrepMaster{people.length !== 1 ? "s" : ""}{missing > 0 ? ` · ${missing} active with no address on file` : ""}
+        </p>
+        <button
+          type="button"
+          onClick={() => copy(all, "Addresses")}
+          disabled={!all}
+          className="flex items-center gap-1.5 rounded-lg border bg-card px-3 py-1.5 text-sm font-medium hover:bg-muted transition-colors disabled:opacity-50"
+        >
+          <Copy className="size-3.5" /> Copy all addresses
+        </button>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {people.map((pm) => (
+          <div key={pm.id} className={cn("flex flex-col gap-1 rounded-xl border bg-card p-3", !pm.active && "opacity-60")}>
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold">{pm.name}</span>
+              {pm.university ? (
+                <span className="rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: getUniversityColor(pm.university).bg, color: getUniversityColor(pm.university).text }}>{pm.university}</span>
+              ) : null}
+            </div>
+            {pm.address ? (
+              <div className="flex items-start justify-between gap-2">
+                <p className="whitespace-pre-line text-sm">{pm.address}</p>
+                <button type="button" onClick={() => copy(pm.address, "Address")} className="shrink-0 rounded-md border p-1.5 hover:bg-muted transition-colors" aria-label={`Copy ${pm.name}'s address`}>
+                  <Copy className="size-3.5" />
+                </button>
+              </div>
+            ) : (
+              <p className="text-sm italic text-muted-foreground">No address on file</p>
+            )}
+            {pm.phone ? <p className="text-xs text-muted-foreground">{pm.phone}</p> : null}
+            {!pm.active ? <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Inactive</p> : null}
+          </div>
+        ))}
+      </div>
     </div>
   )
 }
