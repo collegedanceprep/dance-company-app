@@ -280,7 +280,7 @@ export type SendLogEntry = {
 }
 
 /** Records a send. Never throws: a logging problem must not make a sent email look failed. */
-export async function logSend(e: SendLogEntry) {
+export async function logSend(e: SendLogEntry): Promise<string | null> {
   try {
     await db.insert(emailSendLog).values({
       id: crypto.randomUUID(),
@@ -292,8 +292,10 @@ export async function logSend(e: SendLogEntry) {
       failed: e.failed?.length ? JSON.stringify(e.failed) : null,
       resendId: e.resendId ?? null,
     })
+    return null
   } catch (err) {
     console.error("send log write failed", err)
+    return err instanceof Error ? err.message : String(err)
   }
 }
 

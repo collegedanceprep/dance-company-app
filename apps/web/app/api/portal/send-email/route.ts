@@ -72,11 +72,11 @@ export async function POST(req: Request) {
     if (unknown.length) return NextResponse.json({ error: `Not an active account: ${unknown.join(", ")}` }, { status: 400 })
     const r = await sendDirect(wanted, subject, body, button)
     const names = new Map((await directoryPeople()).map((p) => [p.email, p.name]))
-    await logSend({
+    const logError = await logSend({
       sentBy: { name: user.name || "", email: user.email }, audience: "people", subject, bodyHtml: body, button,
       recipientCount: r.sent, recipients: wanted.filter((e) => !r.failed.includes(e)).map((e) => ({ email: e, name: names.get(e) ?? "" })), failed: r.failed,
     })
-    return NextResponse.json({ ok: true, ...r })
+    return NextResponse.json({ ok: true, ...r, logError })
   }
 
   if (b.action === "test") {
@@ -118,8 +118,8 @@ export async function POST(req: Request) {
         // The same message to the same list is only ever sent once, even on a double click or retry.
         const key = createHash("sha256").update([audience, subject, body, button?.label ?? "", button?.url ?? "", s.recipients].join("\n")).digest("hex")
         const id = await sendBroadcast(resend, { audience, segmentId: s.segmentId, subject, body, sentBy: user.name || user.email, idempotencyKey: key, button })
-        await logSend({ sentBy: { name: user.name || "", email: user.email }, audience, subject, bodyHtml: body, button, recipientCount: s.recipients, resendId: id })
-        return NextResponse.json({ ok: true, id, recipients: s.recipients, audience: AUDIENCE_LABEL[audience] })
+        const logError = await logSend({ sentBy: { name: user.name || "", email: user.email }, audience, subject, bodyHtml: body, button, recipientCount: s.recipients, resendId: id })
+        return NextResponse.json({ ok: true, id, recipients: s.recipients, audience: AUDIENCE_LABEL[audience], logError })
       } finally {
         sending = false
       }
