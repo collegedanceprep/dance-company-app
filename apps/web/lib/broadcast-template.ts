@@ -50,10 +50,10 @@ export function brandedEmail({ subject, body, unsubscribeUrl, replyTo, button }:
         <div style="font-family:${SANS};font-size:12px;font-weight:700;letter-spacing:0.32em;text-transform:uppercase;color:#ffffff;">College Dance Prep</div>
       </td></tr>
       <tr><td style="background:${INK};padding:18px 36px 0;">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-          <td height="4" width="50%" style="height:4px;line-height:4px;font-size:0;background:${PINK};">&nbsp;</td>
-          <td height="4" width="25%" style="height:4px;line-height:4px;font-size:0;background:${PINK_SOFT};">&nbsp;</td>
-          <td height="4" width="25%" style="height:4px;line-height:4px;font-size:0;background:${CYAN};">&nbsp;</td>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;table-layout:fixed;"><tr>
+          <td width="50%" height="4" bgcolor="${PINK}" style="width:50%;height:4px;line-height:4px;font-size:4px;background:${PINK};">&nbsp;</td>
+          <td width="25%" height="4" bgcolor="${PINK_SOFT}" style="width:25%;height:4px;line-height:4px;font-size:4px;background:${PINK_SOFT};">&nbsp;</td>
+          <td width="25%" height="4" bgcolor="${CYAN}" style="width:25%;height:4px;line-height:4px;font-size:4px;background:${CYAN};">&nbsp;</td>
         </tr></table>
       </td></tr>
       <tr><td class="pad" style="background:${INK};padding:30px 36px 36px;">
