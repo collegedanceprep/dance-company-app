@@ -1,4 +1,6 @@
 
+import { brandedEmail, type EmailButton } from "@/lib/broadcast-template"
+import { sendEmail } from "@/lib/email"
 import { Resend } from "resend"
 import sanitizeHtml from "sanitize-html"
 import { db } from "@/lib/db"
@@ -6,7 +8,6 @@ import { user as userTable, prepMasterInvite } from "@/lib/db/schema"
 import { eq, ne } from "drizzle-orm"
 import { getPrepMasters, isAirtableConfigured } from "@/lib/airtable"
 import { getAdminEmails } from "@/lib/roles"
-import { emailBase } from "@/lib/email"
 
 /**
  * Mass email for the ops manager. Our app is the writing screen and the permission check;
@@ -170,14 +171,14 @@ export async function syncSegments(max = 40) {
 }
 
 const STYLE = {
-  p: "margin:0 0 16px;color:#111827;font-size:15px;line-height:1.6",
-  h2: "margin:24px 0 12px;color:#111827;font-size:20px;line-height:1.3;font-weight:700",
-  h3: "margin:20px 0 10px;color:#111827;font-size:17px;line-height:1.3;font-weight:700",
-  ul: "margin:0 0 16px;padding-left:24px;color:#111827;font-size:15px;line-height:1.6",
-  ol: "margin:0 0 16px;padding-left:24px;color:#111827;font-size:15px;line-height:1.6",
+  p: "margin:0 0 16px;color:#14121a;font-size:15px;line-height:1.6",
+  h2: "margin:28px 0 12px;color:#14121a;font-family:Anton,Impact,'Arial Narrow Bold',sans-serif;font-size:26px;line-height:1.1;font-weight:400;text-transform:uppercase",
+  h3: "margin:22px 0 10px;color:#14121a;font-size:17px;line-height:1.3;font-weight:700",
+  ul: "margin:0 0 16px;padding-left:24px;color:#14121a;font-size:15px;line-height:1.6",
+  ol: "margin:0 0 16px;padding-left:24px;color:#14121a;font-size:15px;line-height:1.6",
   li: "margin:0 0 6px",
-  blockquote: "margin:0 0 16px;padding-left:14px;border-left:3px solid #e4e4e7;color:#4b5563;font-size:15px;line-height:1.6",
-  a: "color:#e91e8c",
+  blockquote: "margin:0 0 16px;padding-left:14px;border-left:4px solid #f21890;color:#4b5563;font-size:15px;line-height:1.6",
+  a: "color:#f21890;font-weight:600",
   hr: "border:none;border-top:1px solid #e4e4e7;margin:24px 0",
 }
 const styled = (tag: keyof typeof STYLE, extra: Record<string, string> = {}) =>
@@ -203,7 +204,7 @@ export function cleanBody(html: string) {
     allowedStyles: {
       "*": {
         margin: [/^[\d\s.pxe;:-]+$/], padding: [/^[\d\s.pxe-]+$/], color: [/^#[0-9a-f]{3,6}$/i],
-        "font-size": [/^\d+px$/], "line-height": [/^[\d.]+$/], "font-weight": [/^\d+$/],
+        "font-size": [/^\d+px$/], "font-family": [/^[\w\s,'"-]+$/], "text-transform": [/^uppercase$/], "line-height": [/^[\d.]+$/], "font-weight": [/^\d+$/],
         "border-left": [/^[\w\s#]+$/], "border": [/^none$/], "border-top": [/^[\w\s#]+$/], "padding-left": [/^\d+px$/],
       },
     },
@@ -217,24 +218,41 @@ export function cleanBody(html: string) {
 export const plainText = (html: string) =>
   sanitizeHtml(html, { allowedTags: [], allowedAttributes: {} }).replace(/&nbsp;/g, " ").trim()
 
-/** Cleaned message -> full email HTML, with the branded wrapper and an unsubscribe footer. */
-export function messageHtml(body: string, unsubscribeUrl: string) {
-  const footer = `<p style="margin:24px 0 0;font-size:12px;color:#9ca3af;text-align:center"><a href="${unsubscribeUrl}" style="color:#9ca3af">Unsubscribe</a> from College Dance Prep emails</p>`
-  return emailBase("News", body + footer)
+/** Cleaned message -> full email HTML in the website's branding, with an unsubscribe footer. */
+export function messageHtml(subject: string, body: string, unsubscribeUrl: string | null, button?: EmailButton | null) {
+  return brandedEmail({ subject, body, unsubscribeUrl, replyTo: REPLY_TO, button })
 }
 
 export const UNSUBSCRIBE_PLACEHOLDER = "{{{RESEND_UNSUBSCRIBE_URL}}}"
 
-export async function sendTest(resend: Resend, to: string, subject: string, body: string) {
-  const { error } = await resend.emails.send({
-    from: FROM, replyTo: REPLY_TO, to: [to],
-    subject: `[TEST] ${subject}`,
-    html: messageHtml(body, "#"),
-  })
-  if (error) throw new Error(error.message)
+export async function sendTest(to: string, subject: string, body: string, button?: EmailButton | null) {
+  await sendEmail({ to, subject: `[TEST] ${subject}`, html: messageHtml(subject, body, "#", button) })
 }
 
-export async function sendBroadcast(resend: Resend, opts: { audience: Audience; segmentId: string; subject: string; body: string; sentBy: string; idempotencyKey: string }) {
+export type DirectPerson = { email: string; name: string; kind: "Dancer or parent" | "PrepMaster" }
+
+/** Everyone an admin can message one-to-one: active dancer, parent and PrepMaster accounts. */
+export async function directoryPeople(): Promise<DirectPerson[]> {
+  const d = await desiredPeople()
+  return [
+    ...[...d.dancers.values()].map((p) => ({ ...p, kind: "Dancer or parent" as const })),
+    ...[...d.prepmasters.values()].map((p) => ({ ...p, kind: "PrepMaster" as const })),
+  ].sort((a, b) => (a.name || a.email).localeCompare(b.name || b.email))
+}
+
+/** One separate email per person (nobody sees anyone else), no unsubscribe line: these are direct messages. */
+export async function sendDirect(emails: string[], subject: string, body: string, button?: EmailButton | null) {
+  const html = messageHtml(subject, body, null, button)
+  let sent = 0
+  const failed: string[] = []
+  for (const to of emails) {
+    try { await sendEmail({ to, subject, html }); sent++ } catch { failed.push(to) }
+    await sleep(250)
+  }
+  return { sent, failed }
+}
+
+export async function sendBroadcast(resend: Resend, opts: { audience: Audience; segmentId: string; subject: string; body: string; sentBy: string; idempotencyKey: string; button?: EmailButton | null }) {
   const stamp = new Date().toISOString().slice(0, 10)
   const { data, error } = await resend.broadcasts.create({
     segmentId: opts.segmentId,
@@ -242,7 +260,7 @@ export async function sendBroadcast(resend: Resend, opts: { audience: Audience; 
     replyTo: REPLY_TO,
     subject: opts.subject,
     name: `${opts.subject} | ${AUDIENCE_LABEL[opts.audience]} | ${opts.sentBy} | ${stamp}`,
-    html: messageHtml(opts.body, UNSUBSCRIBE_PLACEHOLDER),
+    html: messageHtml(opts.subject, opts.body, UNSUBSCRIBE_PLACEHOLDER, opts.button),
     send: true,
   }, { headers: { "Idempotency-Key": opts.idempotencyKey } })
   if (error || !data) throw new Error(error?.message ?? "Resend did not accept the broadcast")
