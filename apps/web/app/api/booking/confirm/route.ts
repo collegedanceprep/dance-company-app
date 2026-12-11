@@ -12,12 +12,61 @@ const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "https://app.collegedanceprep
 const SECRET = process.env.BOOKING_CONFIRM_SECRET
 if (!SECRET) throw new Error("BOOKING_CONFIRM_SECRET env var is not set")
 
+const esc = (v: string) => v.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string))
+const html = (body: string) => new NextResponse(
+  `<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"></head><body style="font-family:sans-serif;padding:40px;max-width:480px;margin:0 auto">${body}</body></html>`,
+  { headers: { "Content-Type": "text/html", "Cache-Control": "no-store" } },
+)
+
+// The links in the PrepMaster's request email only OPEN this page. Email apps and
+// security scanners pre-open every link in a message, so the actual approve/deny
+// must be a deliberate button press (POST) — otherwise a scanner can decline a
+// booking before the PrepMaster ever sees it.
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url)
   const bookingId = searchParams.get("id")
-  const action = searchParams.get("action") // "approve" | "deny"
+  const action = searchParams.get("action")
   const token = searchParams.get("token")
+  if (!bookingId || !action || !token || !verifyConfirmToken(SECRET!, bookingId, action, token)) {
+    return NextResponse.redirect(`${APP_URL}/dashboard`)
+  }
+  try {
+    const records = await appBase.list<BookingFields>(TABLES.bookings, {
+      filterByFormula: `RECORD_ID() = '${bookingId}'`,
+      maxRecords: 1,
+    })
+    const booking = records[0]
+    if (!booking) return NextResponse.redirect(`${APP_URL}/dashboard`)
+    const status = booking.fields.Status ?? ""
+    if (status !== "Pending") {
+      return html(`<h2>Already processed</h2><p>This booking request has already been ${esc(status.toLowerCase())}.</p>`)
+    }
+    const approve = action === "approve"
+    const when = [booking.fields.Date, booking.fields.Time].filter(Boolean).join(" at ")
+    return html(`
+      <h2>${approve ? "Approve" : "Decline"} this booking?</h2>
+      <p>${esc(when || "Booking request")}</p>
+      <form method="POST" action="/api/booking/confirm">
+        <input type="hidden" name="id" value="${esc(bookingId)}">
+        <input type="hidden" name="action" value="${esc(action)}">
+        <input type="hidden" name="token" value="${esc(token)}">
+        <button type="submit" style="background:${approve ? "#e91e8c" : "#6b7280"};color:#fff;border:0;border-radius:8px;padding:12px 24px;font-size:16px">${approve ? "Yes, approve" : "Yes, decline"}</button>
+      </form>`)
+  } catch (err) {
+    console.error("Booking confirm page error:", err)
+    return NextResponse.redirect(`${APP_URL}/dashboard`)
+  }
+}
 
+export async function POST(req: NextRequest) {
+  const form = await req.formData().catch(() => null)
+  const bookingId = (form?.get("id") as string | null) ?? null
+  const action = (form?.get("action") as string | null) ?? null // "approve" | "deny"
+  const token = (form?.get("token") as string | null) ?? null
+  return perform(bookingId, action, token)
+}
+
+async function perform(bookingId: string | null, action: string | null, token: string | null) {
   if (!bookingId || !action || !token || !verifyConfirmToken(SECRET!, bookingId, action, token)) {
     return NextResponse.redirect(`${APP_URL}/dashboard`)
   }
