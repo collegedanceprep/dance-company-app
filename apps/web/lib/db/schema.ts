@@ -291,3 +291,27 @@ export const memberPhoto = pgTable("member_photo", {
   data: text("data").notNull(),
   updatedAt: timestamp("updatedAt").notNull().defaultNow(),
 })
+
+// Every message sent from the portal's Send email page, whoever sent it, so the team can
+// see what went out. `recipients` (name + email) is kept for one-to-one sends; mass sends
+// keep just the audience and count.
+export const emailSendLog = pgTable(
+  "email_send_log",
+  {
+    id: text("id").primaryKey(),
+    sentAt: timestamp("sentAt").notNull().defaultNow(),
+    sentByName: text("sentByName").notNull().default(""),
+    sentByEmail: text("sentByEmail").notNull(),
+    // "dancers" | "prepmasters" | "people"
+    audience: text("audience").notNull(),
+    subject: text("subject").notNull(),
+    bodyHtml: text("bodyHtml").notNull(),
+    buttonLabel: text("buttonLabel"),
+    buttonUrl: text("buttonUrl"),
+    recipientCount: integer("recipientCount").notNull().default(0),
+    recipients: text("recipients"), // JSON [{ email, name }]
+    failed: text("failed"), // JSON [email]
+    resendId: text("resendId"),
+  },
+  (t) => ({ sentAtIdx: index("email_send_log_sentAt_idx").on(t.sentAt) }),
+)

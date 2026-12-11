@@ -3,7 +3,7 @@ import { createHash } from "crypto"
 import { getSessionUserWithRole, isOpsManagementEmail } from "@/lib/roles"
 import {
   AUDIENCES, AUDIENCE_LABEL, type Audience, desiredPeople, findSegmentId, listState,
-  cleanBody, directoryPeople, messageHtml, plainText, recentBroadcasts, resendClient, sendBroadcast, sendDirect, sendTest, syncSegments,
+  cleanBody, directoryPeople, logSend, messageHtml, plainText, resendClient, sendBroadcast, sendDirect, sendLog, sendLogEntry, sendTest, syncSegments,
 } from "@/lib/broadcast"
 import { cleanButton } from "@/lib/broadcast-template"
 
@@ -28,7 +28,7 @@ export async function GET() {
   const people = await desiredPeople()
   return NextResponse.json({
     counts: Object.fromEntries(AUDIENCES.map((k) => [k, people[k].size])),
-    history: await recentBroadcasts().catch(() => []),
+    history: await sendLog(),
   })
 }
 
@@ -37,7 +37,7 @@ export async function POST(req: Request) {
   if (a.error) return a.error
   const user = a.user!
   const b = (await req.json().catch(() => ({}))) as {
-    action?: string; audience?: Audience; subject?: string; body?: string; expectedCount?: number
+    action?: string; id?: string; audience?: Audience; subject?: string; body?: string; expectedCount?: number
     buttonLabel?: string; buttonUrl?: string; recipients?: string[]; direct?: boolean
   }
   const audience = b.audience
@@ -50,6 +50,12 @@ export async function POST(req: Request) {
     if (subject.length > 200 || (b.body ?? "").length > 60000) return NextResponse.json({ error: "That is too long" }, { status: 400 })
     const placeholder = `<p style="margin:0 0 16px;color:#9ca3af;font-size:15px;line-height:1.6">Your message will appear here as you type.</p>`
     return NextResponse.json({ html: messageHtml(subject || "Your subject", plainText(body) ? body : placeholder, b.direct ? null : "#", button) })
+  }
+
+  if (b.action === "view") {
+    const id = typeof b.id === "string" ? b.id : ""
+    const entry = id ? await sendLogEntry(id) : null
+    return entry ? NextResponse.json(entry) : NextResponse.json({ error: "Not found" }, { status: 404 })
   }
 
   if (b.action === "people") return NextResponse.json({ people: await directoryPeople() })
@@ -65,6 +71,11 @@ export async function POST(req: Request) {
     const unknown = wanted.filter((e) => !known.has(e))
     if (unknown.length) return NextResponse.json({ error: `Not an active account: ${unknown.join(", ")}` }, { status: 400 })
     const r = await sendDirect(wanted, subject, body, button)
+    const names = new Map((await directoryPeople()).map((p) => [p.email, p.name]))
+    await logSend({
+      sentBy: { name: user.name || "", email: user.email }, audience: "people", subject, bodyHtml: body, button,
+      recipientCount: r.sent, recipients: wanted.filter((e) => !r.failed.includes(e)).map((e) => ({ email: e, name: names.get(e) ?? "" })), failed: r.failed,
+    })
     return NextResponse.json({ ok: true, ...r })
   }
 
@@ -107,6 +118,7 @@ export async function POST(req: Request) {
         // The same message to the same list is only ever sent once, even on a double click or retry.
         const key = createHash("sha256").update([audience, subject, body, button?.label ?? "", button?.url ?? "", s.recipients].join("\n")).digest("hex")
         const id = await sendBroadcast(resend, { audience, segmentId: s.segmentId, subject, body, sentBy: user.name || user.email, idempotencyKey: key, button })
+        await logSend({ sentBy: { name: user.name || "", email: user.email }, audience, subject, bodyHtml: body, button, recipientCount: s.recipients, resendId: id })
         return NextResponse.json({ ok: true, id, recipients: s.recipients, audience: AUDIENCE_LABEL[audience] })
       } finally {
         sending = false

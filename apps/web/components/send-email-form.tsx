@@ -13,7 +13,9 @@ type Target = Audience | "people"
 const LABEL: Record<Audience, string> = { dancers: "Dancers and parents", prepmasters: "PrepMasters" }
 type Person = { email: string; name: string; kind: string }
 type Preview = { recipients: number; toAdd: number; toRemove: number; ready: boolean }
-type History = { id: string; name: string; status: string; at: string }
+type History = { id: string; sentAt: string; sentByName: string; sentByEmail: string; audience: string; subject: string; recipientCount: number; failedCount: number }
+type Detail = { html: string; recipients: { email: string; name: string }[] | null; failed: string[] }
+const AUDIENCE_NAME: Record<string, string> = { dancers: "Dancers and parents", prepmasters: "PrepMasters", people: "Specific people" }
 
 async function call(payload: object) {
   const res = await fetch("/api/portal/send-email", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })
@@ -33,7 +35,9 @@ export function SendEmailForm() {
   const [subject, setSubject] = useState("")
   const [body, setBody] = useState("")
   const [counts, setCounts] = useState<Record<Audience, number> | null>(null)
-  const [history, setHistory] = useState<History[]>([])
+  const [history, setHistory] = useState<History[] | null>([])
+  const [openId, setOpenId] = useState<string | null>(null)
+  const [detail, setDetail] = useState<Detail | null>(null)
   const [busy, setBusy] = useState<"" | "test" | "review" | "sync" | "send" | "direct">("")
   const [preview, setPreview] = useState<Preview | null>(null)
   const [typed, setTyped] = useState("")
@@ -51,10 +55,16 @@ export function SendEmailForm() {
   }, [subject, body, buttonLabel, buttonUrl, audience])
 
   const loadInfo = () =>
-    fetch("/api/portal/send-email").then((r) => r.json()).then((d) => { setCounts(d.counts); setHistory(d.history ?? []) }).catch(() => {})
+    fetch("/api/portal/send-email").then((r) => r.json()).then((d) => { setCounts(d.counts); setHistory(d.history ?? null) }).catch(() => {})
   useEffect(() => { loadInfo() }, [])
 
   // Any edit invalidates a review: the confirmation always matches what will be sent.
+  const openHistory = (id: string) => {
+    if (openId === id) { setOpenId(null); return }
+    setOpenId(id); setDetail(null)
+    call({ action: "view", id }).then(setDetail).catch(() => toast.error("Couldn't load that message"))
+  }
+
   const reset = () => { setPreview(null); setTyped(""); setDone(""); setConfirming(false) }
   const filled = subject.trim() && body.trim()
 
@@ -220,22 +230,42 @@ export function SendEmailForm() {
 
       {done && <p className="rounded-lg border border-green-600/40 bg-green-600/10 p-3 text-sm">{done}</p>}
 
-      {history.length > 0 && (
-        <div className="flex flex-col gap-2">
-          <h2 className="text-sm font-semibold">Recent sends</h2>
+      <div className="flex flex-col gap-2">
+        <h2 className="text-sm font-semibold">Message history</h2>
+        {history === null ? (
+          <p className="rounded-lg border p-3 text-sm text-muted-foreground">The history isn&apos;t available yet. It will appear here once it&apos;s been set up.</p>
+        ) : history.length === 0 ? (
+          <p className="rounded-lg border p-3 text-sm text-muted-foreground">Nothing sent yet. Every message sent from this page, by anyone, will be listed here.</p>
+        ) : (
           <ul className="flex flex-col divide-y rounded-lg border text-sm">
-            {history.map((h) => {
-              const [subj, who, by, day] = h.name.split(" | ")
-              return (
-                <li key={h.id} className="flex flex-col gap-0.5 p-3">
-                  <span className="font-medium">{subj}</span>
-                  <span className="text-xs text-muted-foreground">{who} · sent by {by} · {day} · {h.status}</span>
-                </li>
-              )
-            })}
+            {history.map((h) => (
+              <li key={h.id}>
+                <button type="button" onClick={() => openHistory(h.id)} className="flex w-full flex-col gap-0.5 p-3 text-left hover:bg-muted/50">
+                  <span className="font-medium">{h.subject}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {AUDIENCE_NAME[h.audience] ?? h.audience} · {h.recipientCount} {h.recipientCount === 1 ? "person" : "people"}{h.failedCount ? ` · ${h.failedCount} failed` : ""} · sent by {h.sentByName || h.sentByEmail} · {new Date(h.sentAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}
+                  </span>
+                </button>
+                {openId === h.id && (
+                  <div className="flex flex-col gap-3 border-t bg-muted/20 p-3">
+                    {!detail ? <p className="text-xs text-muted-foreground">Loading…</p> : (
+                      <>
+                        {detail.recipients && (
+                          <p className="text-xs"><span className="font-semibold">Sent to:</span> {detail.recipients.map((r) => r.name || r.email).join(", ")}</p>
+                        )}
+                        {detail.failed.length > 0 && <p className="text-xs text-destructive"><span className="font-semibold">Couldn&apos;t send to:</span> {detail.failed.join(", ")}</p>}
+                        <div className="overflow-hidden rounded-lg border bg-[#14121a]">
+                          <iframe title="Sent email" srcDoc={detail.html} sandbox="" className="mx-auto block h-[640px] w-full border-0" />
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+              </li>
+            ))}
           </ul>
-        </div>
-      )}
+        )}
+      </div>
     </div>
 
     <div className="flex flex-col gap-3 lg:sticky lg:top-4 lg:self-start">

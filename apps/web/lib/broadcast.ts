@@ -4,8 +4,8 @@ import { sendEmail } from "@/lib/email"
 import { Resend } from "resend"
 import sanitizeHtml from "sanitize-html"
 import { db } from "@/lib/db"
-import { user as userTable, prepMasterInvite } from "@/lib/db/schema"
-import { eq, ne } from "drizzle-orm"
+import { user as userTable, prepMasterInvite, emailSendLog } from "@/lib/db/schema"
+import { desc, eq, ne } from "drizzle-orm"
 import { getPrepMasters, isAirtableConfigured } from "@/lib/airtable"
 import { getAdminEmails } from "@/lib/roles"
 
@@ -267,11 +267,58 @@ export async function sendBroadcast(resend: Resend, opts: { audience: Audience; 
   return data.id
 }
 
-export async function recentBroadcasts() {
-  const resend = resendClient()
-  if (!resend) return []
-  const { data } = await resend.broadcasts.list({ limit: 15 })
-  return (data?.data ?? []).filter((b) => (b.name ?? "").includes(" | ")).map((b) => ({
-    id: b.id, name: b.name ?? "", status: b.status, at: b.sent_at ?? b.created_at,
-  }))
+export type SendLogEntry = {
+  sentBy: { name: string; email: string }
+  audience: "dancers" | "prepmasters" | "people"
+  subject: string
+  bodyHtml: string
+  button: EmailButton | null
+  recipientCount: number
+  recipients?: { email: string; name: string }[]
+  failed?: string[]
+  resendId?: string
+}
+
+/** Records a send. Never throws: a logging problem must not make a sent email look failed. */
+export async function logSend(e: SendLogEntry) {
+  try {
+    await db.insert(emailSendLog).values({
+      id: crypto.randomUUID(),
+      sentByName: e.sentBy.name, sentByEmail: e.sentBy.email,
+      audience: e.audience, subject: e.subject, bodyHtml: e.bodyHtml,
+      buttonLabel: e.button?.label ?? null, buttonUrl: e.button?.url ?? null,
+      recipientCount: e.recipientCount,
+      recipients: e.recipients ? JSON.stringify(e.recipients) : null,
+      failed: e.failed?.length ? JSON.stringify(e.failed) : null,
+      resendId: e.resendId ?? null,
+    })
+  } catch (err) {
+    console.error("send log write failed", err)
+  }
+}
+
+/** Newest first, from everyone. Returns null if the log table isn't there yet. */
+export async function sendLog(limit = 100) {
+  try {
+    const rows = await db.select({
+      id: emailSendLog.id, sentAt: emailSendLog.sentAt, sentByName: emailSendLog.sentByName, sentByEmail: emailSendLog.sentByEmail,
+      audience: emailSendLog.audience, subject: emailSendLog.subject, recipientCount: emailSendLog.recipientCount, failed: emailSendLog.failed,
+    }).from(emailSendLog).orderBy(desc(emailSendLog.sentAt)).limit(limit)
+    return rows.map(({ failed, sentAt, ...r }) => ({ ...r, sentAt: sentAt.toISOString(), failedCount: failed ? (JSON.parse(failed) as string[]).length : 0 }))
+  } catch (err) {
+    console.error("send log read failed", err)
+    return null
+  }
+}
+
+/** The full email as it was sent, plus who got it. */
+export async function sendLogEntry(id: string) {
+  const [r] = await db.select().from(emailSendLog).where(eq(emailSendLog.id, id)).limit(1)
+  if (!r) return null
+  const button = r.buttonLabel && r.buttonUrl ? { label: r.buttonLabel, url: r.buttonUrl } : null
+  return {
+    html: messageHtml(r.subject, r.bodyHtml, r.audience === "people" ? null : "#", button),
+    recipients: r.recipients ? (JSON.parse(r.recipients) as { email: string; name: string }[]) : null,
+    failed: r.failed ? (JSON.parse(r.failed) as string[]) : [],
+  }
 }
