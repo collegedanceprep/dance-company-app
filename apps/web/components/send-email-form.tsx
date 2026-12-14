@@ -110,6 +110,7 @@ export function SendEmailForm() {
     if (r.logError) toast.error(`Sent, but it could not be saved to the history: ${r.logError}`)
     setDone(r.failed?.length ? `Sent to ${r.sent}. Couldn't send to: ${r.failed.join(", ")}.` : `Sent to ${r.sent} ${r.sent === 1 ? "person" : "people"}.`)
     setConfirming(false); setPicked([]); setSubject(""); setBody(""); setButtonLabel(""); setButtonUrl(""); setEditorKey((k) => k + 1)
+    loadInfo()
   })
 
   const matches = (people ?? []).filter((p) => {
