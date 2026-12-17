@@ -4,8 +4,13 @@ import { user as userTable, signupNotified } from "@/lib/db/schema"
 import { and, eq, gt, inArray, isNull, lt } from "drizzle-orm"
 import { sendEmail, newMemberPendingEmail, signupReceivedEmail } from "@/lib/email"
 import { sendPushToUser } from "@/lib/push"
+import { after } from "next/server"
 
 const FRESH_SIGNUP_MS = 24 * 60 * 60 * 1000
+// Parent sign-ups create the account as "pending" and activate it a moment later. Waiting this
+// long before alerting means those never trigger a "new member request" that can't be found
+// in Approvals, because by the time we look again they are already active.
+const SETTLE_MS = 30 * 1000
 
 /**
  * Alerts admins (email + push) that a new member is awaiting approval, and
@@ -17,7 +22,7 @@ const FRESH_SIGNUP_MS = 24 * 60 * 60 * 1000
  * create hook (name already known), the user-update hook (name just arrived)
  * and a sweep cron (name never arrived — allowBlankName).
  */
-export async function notifyAdminsOfSignup(userId: string, opts?: { allowBlankName?: boolean }): Promise<boolean> {
+export async function notifyAdminsOfSignup(userId: string, opts?: { allowBlankName?: boolean; settled?: boolean }): Promise<boolean> {
   const [u] = await db
     .select({ name: userTable.name, email: userTable.email, status: userTable.status, createdAt: userTable.createdAt })
     .from(userTable)
@@ -25,6 +30,20 @@ export async function notifyAdminsOfSignup(userId: string, opts?: { allowBlankNa
     .limit(1)
   if (!u || u.status !== "pending") return false
   if (Date.now() - new Date(u.createdAt).getTime() > FRESH_SIGNUP_MS) return false
+
+  // Brand-new account: look again after it has settled instead of alerting right now.
+  const age = Date.now() - new Date(u.createdAt).getTime()
+  if (!opts?.settled && age < SETTLE_MS) {
+    try {
+      after(async () => {
+        await new Promise((r) => setTimeout(r, SETTLE_MS - age + 500))
+        await notifyAdminsOfSignup(userId, { ...opts, settled: true }).catch(() => {})
+      })
+      return false
+    } catch {
+      // Not inside a request (nothing to defer to): fall through and alert as before.
+    }
+  }
 
   const name = u.name?.trim()
   if (!name && !opts?.allowBlankName) return false

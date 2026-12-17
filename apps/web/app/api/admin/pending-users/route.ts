@@ -2,7 +2,7 @@ import { NextResponse } from "next/server"
 import { getSessionUserWithRole, isApproverEmail } from "@/lib/roles"
 import { db } from "@/lib/db"
 import { user as userTable, prepMasterInvite } from "@/lib/db/schema"
-import { inArray } from "drizzle-orm"
+import { desc, inArray } from "drizzle-orm"
 import { adminGetAllWorkers } from "@/lib/airtable"
 
 export async function GET() {
@@ -15,7 +15,7 @@ export async function GET() {
     .select({ id: userTable.id, name: userTable.name, email: userTable.email, status: userTable.status, createdAt: userTable.createdAt })
     .from(userTable)
     .where(inArray(userTable.status, ["pending", "denied"]))
-    .orderBy(userTable.createdAt)
+    .orderBy(desc(userTable.createdAt))
 
   if (rows.length === 0) return NextResponse.json([])
 
