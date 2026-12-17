@@ -4,11 +4,11 @@ import React, { useCallback, useRef, useState } from "react"
 import { API_BASE } from "@/lib/config"
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
-  ActivityIndicator, RefreshControl, Alert, Animated, PanResponder,
+  ActivityIndicator, RefreshControl, Alert, Animated, PanResponder, TextInput, Share,
 } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 import { useFocusEffect } from "expo-router"
-import { Check, X, Clock, UserX, ChevronDown, ChevronUp, Trash2 } from "lucide-react-native"
+import { Check, X, Trash2, Search, Copy } from "lucide-react-native"
 import { authClient } from "@/lib/auth-client"
 import { useColors } from "@/lib/theme-context"
 import { SPACING, RADIUS } from "@/constants/theme"
@@ -27,7 +27,36 @@ function fmtDate(iso: string) {
   return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
 }
 
+function ago(iso: string) {
+  const mins = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000))
+  if (mins < 1) return "Just now"
+  if (mins < 60) return `${mins} min ago`
+  const hrs = Math.floor(mins / 60)
+  if (hrs < 24) return `${hrs} hr${hrs === 1 ? "" : "s"} ago`
+  const days = Math.floor(hrs / 24)
+  return days < 7 ? `${days} day${days === 1 ? "" : "s"} ago` : fmtDate(iso)
+}
+const isNew = (iso: string) => Date.now() - new Date(iso).getTime() < 24 * 60 * 60 * 1000
+const isRelay = (email: string) => email.endsWith("@privaterelay.appleid.com")
+const displayName = (u: { name: string; email: string }) => u.name?.trim() || (isRelay(u.email) ? "Name not shared by Apple" : u.email)
+const initialsOf = (u: { name: string; email: string }) =>
+  (u.name?.trim() || (isRelay(u.email) ? "" : u.email)).split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join("") || "?"
 const SWIPE_THRESHOLD = 72
+
+/** The email line. Apple relay addresses can be copied/shared so staff can reach the person. */
+function EmailLine({ email, styles, COLORS }: { email: string; styles: any; COLORS: any }) {
+  if (!isRelay(email)) return <Text style={styles.email} numberOfLines={1}>{email}</Text>
+  return (
+    <TouchableOpacity
+      onPress={() => Share.share({ message: email }).catch(() => {})}
+      activeOpacity={0.6} hitSlop={{ top: 6, bottom: 6, left: 0, right: 12 }}
+      accessibilityRole="button" accessibilityLabel="Copy or share this Apple hidden email address"
+      style={{ flexDirection: "row", alignItems: "center", gap: 5, marginTop: 1 }}>
+      <Text style={[styles.email, { marginTop: 0, flexShrink: 1 }]} numberOfLines={1}>Apple hidden email · tap to copy</Text>
+      <Copy size={12} color={COLORS.textMuted} />
+    </TouchableOpacity>
+  )
+}
 
 function SwipeableDeniedRow({
   user, acting, onApprove, onDelete, COLORS, styles,
@@ -93,14 +122,14 @@ function SwipeableDeniedRow({
       >
         <View style={{ flex: 1, minWidth: 0 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-            <Text style={styles.name} numberOfLines={1}>{user.name}</Text>
+            <Text style={styles.name} numberOfLines={1}>{displayName(user)}</Text>
             <View style={user.accountType === "prepmaster" ? styles.chipPrepmaster : styles.chipMember}>
               <Text style={user.accountType === "prepmaster" ? styles.chipTextPrepmaster : styles.chipTextMember}>
                 {user.accountType === "prepmaster" ? "PrepMaster" : "Member"}
               </Text>
             </View>
           </View>
-          <Text style={styles.email} numberOfLines={1}>{user.email}</Text>
+          <EmailLine email={user.email} styles={styles} COLORS={COLORS} />
         </View>
         <TouchableOpacity
           style={[styles.btn, styles.btnOutline]}
@@ -125,7 +154,8 @@ export default function ApprovalsScreen() {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [acting, setActing] = useState<string | null>(null)
-  const [deniedOpen, setDeniedOpen] = useState(false)
+  const [tab, setTab] = useState<"pending" | "denied">("pending")
+  const [query, setQuery] = useState("")
 
   const load = useCallback(async () => {
     const { data, error } = await authClient.$fetch(`${API_BASE}/api/admin/pending-users`)
@@ -199,8 +229,12 @@ export default function ApprovalsScreen() {
     )
   }
 
-  const pending = users.filter((u) => u.status === "pending")
-  const denied = users.filter((u) => u.status === "denied")
+  const newestFirst = (a: PendingUser, b: PendingUser) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  const q = query.trim().toLowerCase()
+  const matches = (u: PendingUser) => !q || u.name?.toLowerCase().includes(q) || u.email.toLowerCase().includes(q)
+  const pending = users.filter((u) => u.status === "pending" && matches(u)).sort(newestFirst)
+  const denied = users.filter((u) => u.status === "denied" && matches(u)).sort(newestFirst)
+  const searching = q.length > 0
 
   if (loading) {
     return (
@@ -215,6 +249,23 @@ export default function ApprovalsScreen() {
       <View style={styles.header}>
         <Text style={styles.title}>Approvals</Text>
       </View>
+      <View style={styles.searchRow}>
+        <Search size={16} color={COLORS.textMuted} style={{ marginRight: 6 }} />
+        <TextInput
+          style={styles.searchInput} placeholder="Search requests by name…" placeholderTextColor={COLORS.textMuted}
+          value={query} onChangeText={setQuery} autoCorrect={false} autoCapitalize="none" clearButtonMode="while-editing"
+          accessibilityLabel="Search requests"
+        />
+      </View>
+      <View style={styles.tabs}>
+        {([["pending", "Pending", pending.length], ["denied", "Denied", denied.length]] as const).map(([key, label, n]) => (
+          <TouchableOpacity key={key} style={[styles.tab, tab === key && styles.tabActive]} onPress={() => setTab(key)} activeOpacity={0.8}
+            accessibilityRole="tab" accessibilityState={{ selected: tab === key }}>
+            <Text style={[styles.tabText, tab === key && styles.tabTextActive]}>{label}</Text>
+            <View style={[styles.tabCount, tab === key && styles.tabCountActive]}><Text style={[styles.tabCountText, tab === key && { color: "#fff" }]}>{n}</Text></View>
+          </TouchableOpacity>
+        ))}
+      </View>
       <PullRefreshBrand refreshing={refreshing} />
       <FlatList contentInsetAdjustmentBehavior="automatic"
         data={[{ key: "content" }]}
@@ -223,75 +274,66 @@ export default function ApprovalsScreen() {
         contentContainerStyle={styles.content}
         renderItem={() => (
           <>
-            {/* Pending section */}
-            <View style={styles.sectionHeader}>
-              <Clock size={15} color="#f59e0b" />
-              <Text style={styles.sectionTitle}>Pending Approval ({pending.length})</Text>
-            </View>
-
-            {pending.length === 0 ? (
+            {tab === "pending" && (pending.length === 0 ? (
               <View style={styles.emptyBox}>
-                <Text style={styles.emptyText}>No pending accounts.</Text>
+                <Text style={styles.emptyText}>{searching ? "No pending requests match your search." : "No pending accounts."}</Text>
               </View>
             ) : (
-              <View style={styles.card}>
-                {pending.map((u, i) => (
-                  <View key={u.id} style={[styles.row, i > 0 && styles.rowBorder]}>
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                        <Text style={styles.name} numberOfLines={1}>{u.name}</Text>
-                        <View style={u.accountType === "prepmaster" ? styles.chipPrepmaster : styles.chipMember}>
-                          <Text style={u.accountType === "prepmaster" ? styles.chipTextPrepmaster : styles.chipTextMember}>
-                            {u.accountType === "prepmaster" ? "PrepMaster" : "Member"}
-                          </Text>
+              <View style={{ gap: SPACING.sm }}>
+                {pending.map((u) => (
+                  <View key={u.id} style={styles.reqCard}>
+                    <View style={styles.reqTop}>
+                      <View style={styles.reqAvatar}><Text style={styles.reqAvatarText}>{initialsOf(u)}</Text></View>
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                          <Text style={styles.reqName} numberOfLines={1}>{displayName(u)}</Text>
+                          {u.accountType === "prepmaster" && (
+                            <View style={styles.chipPrepmaster}><Text style={styles.chipTextPrepmaster}>PrepMaster</Text></View>
+                          )}
                         </View>
+                        <EmailLine email={u.email} styles={styles} COLORS={COLORS} />
                       </View>
-                      <Text style={styles.email} numberOfLines={1}>{u.email}</Text>
-                      <Text style={styles.meta}>Signed up {fmtDate(u.createdAt)}</Text>
+                      <View style={{ alignItems: "flex-end", gap: 4 }}>
+                        {isNew(u.createdAt) && <View style={styles.newChip}><Text style={styles.newChipText}>NEW</Text></View>}
+                        <Text style={styles.meta}>{ago(u.createdAt)}</Text>
+                      </View>
                     </View>
-                    <View style={styles.actions}>
+                    <View style={styles.reqActions}>
                       <TouchableOpacity
-                        style={[styles.btn, styles.btnDeny]}
+                        style={[styles.reqBtn, styles.btnDeny]}
                         onPress={() => handleAction(u, "denied")}
                         disabled={acting === u.id}
                         activeOpacity={0.7}
                       >
                         {acting === u.id
                           ? <ActivityIndicator size="small" color={COLORS.red ?? "#ef4444"} />
-                          : <><X size={14} color={COLORS.red ?? "#ef4444"} /><Text style={[styles.btnText, { color: COLORS.red ?? "#ef4444" }]}>Deny</Text></>
+                          : <><X size={16} color={COLORS.red ?? "#ef4444"} /><Text style={[styles.btnText, { color: COLORS.red ?? "#ef4444" }]}>Deny</Text></>
                         }
                       </TouchableOpacity>
                       <TouchableOpacity
-                        style={[styles.btn, styles.btnApprove]}
+                        style={[styles.reqBtn, styles.btnApprove]}
                         onPress={() => handleAction(u, "active")}
                         disabled={acting === u.id}
                         activeOpacity={0.7}
                       >
                         {acting === u.id
                           ? <ActivityIndicator size="small" color="#fff" />
-                          : <><Check size={14} color="#fff" /><Text style={[styles.btnText, { color: "#fff" }]}>Approve</Text></>
+                          : <><Check size={16} color="#fff" /><Text style={[styles.btnText, { color: "#fff" }]}>Approve</Text></>
                         }
                       </TouchableOpacity>
                     </View>
                   </View>
                 ))}
               </View>
-            )}
+            ))}
 
-            {/* Denied section */}
-            {denied.length > 0 && (
+            {/* Denied tab */}
+            {tab === "denied" && (denied.length === 0 ? (
+              <View style={styles.emptyBox}>
+                <Text style={styles.emptyText}>{searching ? "No denied requests match your search." : "No denied requests."}</Text>
+              </View>
+            ) : (
               <>
-                <TouchableOpacity
-                  style={[styles.sectionHeader, { marginTop: SPACING.lg }]}
-                  onPress={() => setDeniedOpen((v) => !v)}
-                  activeOpacity={0.7}
-                >
-                  <UserX size={15} color={COLORS.red ?? "#ef4444"} />
-                  <Text style={styles.sectionTitle}>Denied ({denied.length})</Text>
-                  {deniedOpen ? <ChevronUp size={15} color={COLORS.textMuted} /> : <ChevronDown size={15} color={COLORS.textMuted} />}
-                </TouchableOpacity>
-                {deniedOpen && (
-                <>
                 <Text style={styles.swipeHint}>Swipe left to permanently remove a request.</Text>
                 <View style={styles.card}>
                   {denied.map((u, i) => (
@@ -307,10 +349,8 @@ export default function ApprovalsScreen() {
                     </View>
                   ))}
                 </View>
-                </>
-                )}
               </>
-            )}
+            ))}
           </>
         )}
       />
@@ -328,6 +368,16 @@ function makeStyles(COLORS: any) {
       paddingBottom: SPACING.sm,
     },
     title: { fontSize: 26, color: COLORS.text, fontFamily: "Sora_700Bold" },
+    searchRow: { flexDirection: "row", alignItems: "center", backgroundColor: COLORS.surface, borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.border, paddingHorizontal: SPACING.sm, marginHorizontal: SPACING.md, marginBottom: SPACING.xs },
+    searchInput: { flex: 1, height: 40, fontSize: 14, color: COLORS.text },
+    tabs: { flexDirection: "row", gap: SPACING.sm, marginHorizontal: SPACING.md, marginTop: SPACING.xs, marginBottom: SPACING.sm },
+    tab: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 10, borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.surface },
+    tabActive: { borderColor: COLORS.primary, backgroundColor: COLORS.primaryLight },
+    tabText: { fontSize: 14, fontWeight: "700", color: COLORS.textMuted },
+    tabTextActive: { color: COLORS.text },
+    tabCount: { minWidth: 22, paddingHorizontal: 6, paddingVertical: 1, borderRadius: 99, backgroundColor: COLORS.border, alignItems: "center" },
+    tabCountActive: { backgroundColor: COLORS.primary },
+    tabCountText: { fontSize: 12, fontWeight: "800", color: COLORS.textMuted },
     content: { padding: SPACING.md, paddingBottom: SPACING.xl },
     sectionHeader: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: SPACING.sm },
     sectionTitle: { fontSize: 14, fontWeight: "600", color: COLORS.text },
@@ -353,6 +403,15 @@ function makeStyles(COLORS: any) {
       gap: SPACING.sm,
       padding: SPACING.md,
     },
+    reqCard: { borderRadius: RADIUS.md, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.surface, padding: SPACING.md, gap: SPACING.md },
+    reqTop: { flexDirection: "row", alignItems: "center", gap: SPACING.sm },
+    reqAvatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: COLORS.pinkLight, alignItems: "center", justifyContent: "center" },
+    reqAvatarText: { fontSize: 15, fontWeight: "700", color: COLORS.primary },
+    reqName: { fontSize: 16, fontWeight: "700", color: COLORS.text, flexShrink: 1 },
+    reqActions: { flexDirection: "row", gap: SPACING.sm },
+    reqBtn: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 11, borderRadius: RADIUS.sm },
+    newChip: { backgroundColor: COLORS.primary, borderRadius: 99, paddingHorizontal: 7, paddingVertical: 2 },
+    newChipText: { fontSize: 10, fontWeight: "800", color: "#fff", letterSpacing: 0.5 },
     rowBorder: { borderTopWidth: 1, borderTopColor: COLORS.border },
     name: { fontSize: 14, fontWeight: "600", color: COLORS.text },
     email: { fontSize: 13, color: COLORS.textMuted, marginTop: 1 },
