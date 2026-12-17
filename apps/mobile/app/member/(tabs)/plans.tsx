@@ -2,10 +2,10 @@ import { useState } from "react"
 import { API_BASE } from "@/lib/config"
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Linking, Alert } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
-import { Check, Clock, Gift } from "lucide-react-native"
+import { Check, Clock } from "lucide-react-native"
 import { SPACING, RADIUS } from "@/constants/theme"
 import { authClient } from "@/lib/auth-client"
-import { PACKAGES, PER_PRIVATE, PACK_PROMO, promoBonusCredits } from "@cdp/core"
+import { PACKAGES, PER_PRIVATE, PACK_PROMO, promoBonusCredits, promoActive } from "@cdp/core"
 import { useColors } from "@/lib/theme-context"
 
 
@@ -48,13 +48,17 @@ export default function MemberPlansScreen() {
                   {isHighlight && <View style={styles.popularBadge}><Text style={styles.popularText}>Most popular</Text></View>}
                   <View style={styles.packageTop}>
                     <Text style={styles.packageName}>{pkg.name}</Text>
-                    <View style={styles.savingsBadge}><Text style={styles.savingsText}>Save ${pkg.savings}</Text></View>
+                    <View style={[styles.savingsBadge, promoActive() && styles.savingsBadgeXmas]}><Text style={[styles.savingsText, promoActive() && styles.savingsTextXmas]}>{promoActive() ? "🎁 " : ""}Save ${pkg.savings}</Text></View>
                   </View>
                   <Text style={styles.packageType}>Hourly privates</Text>
                   {promoBonusCredits(pkg.id) > 0 && (
                     <View style={styles.promoSticker}>
-                      <Gift size={13} color="#78350F" />
-                      <Text style={styles.promoText}>{PACK_PROMO.label}: +{promoBonusCredits(pkg.id)} free through {PACK_PROMO.endLabel}</Text>
+                      <View style={styles.promoLeft}>
+                        <Text style={styles.promoText}>🎄 {PACK_PROMO.label}</Text>
+                      </View>
+                      <View style={styles.promoRight}>
+                        <Text style={styles.promoText}>+{promoBonusCredits(pkg.id)} free · thru {PACK_PROMO.endLabel}</Text>
+                      </View>
                     </View>
                   )}
                   <View style={styles.priceRow}>
@@ -124,8 +128,12 @@ function makeStyles(COLORS: ReturnType<typeof useColors>) {
     popularText: { fontSize: 11, fontWeight: "700", color: "#fff" },
     packageTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
     packageName: { fontSize: 18, fontWeight: "700", color: COLORS.text, fontFamily: "Sora_600SemiBold" },
-    promoSticker: { flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", backgroundColor: "#FEF3C7", paddingHorizontal: 12, paddingVertical: 5, borderRadius: RADIUS.full, marginTop: 8 },
-    promoText: { color: "#78350F", fontSize: 12, fontWeight: "700" },
+    savingsBadgeXmas: { backgroundColor: "#1F7A4D", borderWidth: 1.5, borderColor: "#F2C94C" },
+    savingsTextXmas: { color: "#FFFFFF" },
+    promoSticker: { flexDirection: "row", alignSelf: "flex-start", marginTop: 8, borderRadius: RADIUS.full, overflow: "hidden", borderWidth: 1.5, borderColor: "#F2C94C" },
+    promoLeft: { backgroundColor: "#C8102E", paddingLeft: 12, paddingRight: 10, paddingVertical: 5 },
+    promoRight: { backgroundColor: "#1F7A4D", paddingLeft: 10, paddingRight: 12, paddingVertical: 5 },
+    promoText: { color: "#FFFFFF", fontSize: 12, fontWeight: "700" },
     savingsBadge: { backgroundColor: COLORS.primary + "22", paddingHorizontal: 18, paddingVertical: 9, borderRadius: RADIUS.full },
     savingsText: { fontSize: 17, fontWeight: "700", color: COLORS.plum },
     packageType: { fontSize: 12, color: COLORS.textMuted },

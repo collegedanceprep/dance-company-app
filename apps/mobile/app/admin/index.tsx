@@ -441,12 +441,10 @@ export default function AdminOverviewScreen() {
             const activePM = workers.filter((w) => w.active).length
             const nCompleted = allCompleted.length
             const nCancelled = bookings.filter((b) => b.status?.toLowerCase().startsWith("cancelled")).length
-            const nPending = bookings.filter((b) => b.status?.toLowerCase() === "pending").length
-            const total = Math.max(1, nCompleted + nCancelled + nPending)
+            const total = Math.max(1, nCompleted + nCancelled)
             const statuses = [
               { label: "Completed", n: nCompleted, color: COLORS.green },
               { label: "Cancelled", n: nCancelled, color: COLORS.red },
-              { label: "Pending", n: nPending, color: COLORS.amber },
             ]
             const compare = [
               { label: "Bookings", cur: thisMonth.length, prev: compareMonth.length, fmt: (n: number) => String(n) },

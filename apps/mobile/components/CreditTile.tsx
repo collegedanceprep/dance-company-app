@@ -4,8 +4,8 @@ import { RADIUS } from "@/constants/theme"
 import { useColors } from "@/lib/theme-context"
 
 // Singles are colored by session length; packs get their own color. Mid tones read in light and dark mode.
-const SINGLE_COLORS: Record<string, string> = { "30": "#0891b2", "45": "#8b5cf6", "60": "#ec4899", "90": "#ea580c" }
-const PACK_COLOR = "#059669"
+export const SINGLE_COLORS: Record<string, string> = { "30": "#0891b2", "45": "#8b5cf6", "60": "#ec4899", "90": "#ea580c" }
+export const PACK_COLOR = "#059669"
 
 export const CREDIT_TILE_W = 156
 

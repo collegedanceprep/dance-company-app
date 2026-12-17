@@ -6,6 +6,7 @@ export {
   PER_PRIVATE,
   PACK_PROMO,
   promoBonusCredits,
+  promoActive,
   formatPrice,
   SESSION_DURATION_FRACTION,
   sessionRevenue,

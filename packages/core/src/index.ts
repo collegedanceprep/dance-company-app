@@ -116,18 +116,24 @@ export const PACKAGES: DancePackage[] = [
 ]
 
 /**
- * Black Friday: free bonus credits on select packs, granted automatically when
- * the purchase is paid for inside the window. The window is judged by when the
- * Stripe Checkout session was created (when the buyer saw the offer), not when
- * the webhook happened to run. Nov 3 and Nov 30 are both after DST ends, so
- * Eastern is a fixed UTC-5 across the whole window.
+ * Pack promo (currently the Christmas Sale; Black Friday ran the same way): free
+ * bonus credits on select packs, granted automatically when the purchase is paid
+ * for inside the window. The window is judged by when the Stripe Checkout session
+ * was created (when the buyer saw the offer), not when the webhook happened to
+ * run. Dec 16 and Jan 1 are both after DST ends, so Eastern is a fixed UTC-5
+ * across the whole window. To run a new promo, change the label and dates here.
  */
 export const PACK_PROMO = {
-  label: "Black Friday",
-  startsAt: "2026-11-03T00:00:00-05:00",
-  endsAt: "2026-12-01T00:00:00-05:00", // exclusive: last moment is 11:59:59 PM ET Nov 30
-  endLabel: "Nov 30",
+  label: "Christmas Sale",
+  startsAt: "2026-12-16T00:00:00-05:00",
+  endsAt: "2027-01-01T00:00:00-05:00", // exclusive: last moment is 11:59:59 PM ET Dec 31
+  endLabel: "Dec 31",
   bonusByPackId: { "pack-8": 1, "pack-12": 2, "pack-16": 3 } as Record<string, number>,
+}
+
+/** True while the promo window is open (drives seasonal styling for the whole pack list). */
+export function promoActive(atMs: number = Date.now()): boolean {
+  return atMs >= Date.parse(PACK_PROMO.startsAt) && atMs < Date.parse(PACK_PROMO.endsAt)
 }
 
 export function promoBonusCredits(packId: string | undefined | null, atMs: number = Date.now()): number {

@@ -315,3 +315,16 @@ export const emailSendLog = pgTable(
   },
   (t) => ({ sentAtIdx: index("email_send_log_sentAt_idx").on(t.sentAt) }),
 )
+
+// Which people have been pushed a given promo announcement (key = promo label + start),
+// so each person gets the push notification only once.
+export const promoNotice = pgTable(
+  "promo_notice",
+  {
+    id: text("id").primaryKey(),
+    userId: text("userId").notNull().references(() => user.id, { onDelete: "cascade" }),
+    promoKey: text("promoKey").notNull(),
+    pushSentAt: timestamp("pushSentAt"),
+  },
+  (t) => ({ userPromoUnique: unique("promo_notice_user_promo").on(t.userId, t.promoKey) }),
+)

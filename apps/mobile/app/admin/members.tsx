@@ -3,12 +3,14 @@ import { CdpLoader } from "@/components/CdpLoader"
 import { useState, useCallback, useMemo } from "react"
 import { API_BASE } from "@/lib/config"
 import { AuthImage } from "@/components/AuthImage"
+import { PhotoViewer } from "@/components/PhotoViewer"
 import {
   View, Text, StyleSheet, FlatList, TextInput, TouchableOpacity,
   Modal, ScrollView, RefreshControl, Alert, Keyboard, useWindowDimensions,
 } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 import { Search, ChevronDown, ChevronUp, Plus, X, Ticket, Package, Trash2, Check, ArrowLeft, Clock, UserPlus, Users } from "lucide-react-native"
+import { PACK_COLOR, SINGLE_COLORS } from "@/components/CreditTile"
 import { SPACING, RADIUS, initials } from "@/constants/theme"
 import { useColors } from "@/lib/theme-context"
 import { useAdmin } from "@/lib/admin-context"
@@ -209,20 +211,24 @@ export default function AdminMembersScreen() {
           const singles = (["90", "60", "45", "30"] as const).filter((min) => (m.singleCredits as Record<string, number>)?.[min])
           return (
             <TouchableOpacity style={[styles.tile, { width: tileWidth }]} onPress={() => { Keyboard.dismiss(); setFilterOpen(false); setSelectedId(m.id) }} activeOpacity={0.7}>
-              {m.photoUrl ? <AuthImage path={m.photoUrl} style={styles.tilePhoto} /> : <View style={[styles.tilePhoto, styles.tileInitials]}><Text style={styles.tileInitialsText}>{initials(m.name || m.email || "?")}</Text></View>}
+              <View accessible accessibilityLabel={`${info.label} member`}>
+                {m.photoUrl ? <AuthImage path={m.photoUrl} style={styles.tilePhoto} /> : <View style={[styles.tilePhoto, styles.tileInitials]}><Text style={styles.tileInitialsText}>{initials(m.name || m.email || "?")}</Text></View>}
+                <View style={[styles.statusDot, { backgroundColor: info.fg }]} />
+              </View>
               <Text style={styles.tileName} numberOfLines={2}>{m.name || "(no name)"}</Text>
               <Text style={styles.email} numberOfLines={1}>{m.email}</Text>
               <View style={styles.tileBadges}>
-                <View style={[styles.badge, { backgroundColor: info.bg }]}><Text style={[styles.badgeText, { color: info.fg }]}>{info.label}</Text></View>
-                <View style={[styles.badge, { backgroundColor: COLORS.primaryLight, flexDirection: "row", gap: 3 }]}>
-                  <Ticket size={10} color={COLORS.accent} />
-                  <Text style={[styles.badgeText, { color: COLORS.plum }]}>{creditsFor(m)}</Text>
+                <View style={[styles.badge, { backgroundColor: `${PACK_COLOR}1f`, flexDirection: "row", alignItems: "center", gap: 3 }]}>
+                  <Package size={10} color={PACK_COLOR} />
+                  <Text style={[styles.badgeText, { color: PACK_COLOR }]}>{creditsFor(m)}</Text>
                 </View>
                 {singles.map((min) => {
                   const count = (m.singleCredits as Record<string, number>)[min]
+                  const c = SINGLE_COLORS[min]
                   return (
-                    <View key={min} style={[styles.badge, { backgroundColor: COLORS.primaryLight }]}>
-                      <Text style={[styles.badgeText, { color: COLORS.plum }]}>{count > 1 ? `${count} × ` : ""}{min} min</Text>
+                    <View key={min} style={[styles.badge, { backgroundColor: `${c}1f`, flexDirection: "row", alignItems: "center", gap: 3 }]}>
+                      <Ticket size={10} color={c} />
+                      <Text style={[styles.badgeText, { color: c }]}>{count > 1 ? `${count} × ` : ""}{min} min</Text>
                     </View>
                   )
                 })}
@@ -256,6 +262,7 @@ function MemberCard({ member: m, credits, plans, bookings, packages, statusInfo,
   const [editCredits, setEditCredits] = useState("")
   const [saving, setSaving] = useState(false)
   const [bookingsExpanded, setBookingsExpanded] = useState(false)
+  const [photoOpen, setPhotoOpen] = useState(false)
 
   function addSingleSession(label: string) {
     Alert.alert(
@@ -320,9 +327,14 @@ function MemberCard({ member: m, credits, plans, bookings, packages, statusInfo,
 
   return (
     <View style={{ gap: SPACING.md }}>
+      {m.photoUrl ? (
+        <PhotoViewer visible={photoOpen} onClose={() => setPhotoOpen(false)}>
+          {(size) => <AuthImage path={m.photoUrl!} style={{ width: size, height: size, borderRadius: RADIUS.lg }} />}
+        </PhotoViewer>
+      ) : null}
       <View style={styles.card}>
       <View style={[styles.cardHeader, { flexWrap: "wrap" }]}>
-        {m.photoUrl ? <AuthImage path={m.photoUrl} style={styles.avatar} /> : <View style={styles.avatar}><Text style={styles.avatarText}>{initials(m.name || m.email || "?")}</Text></View>}
+        {m.photoUrl ? <TouchableOpacity onPress={() => setPhotoOpen(true)} activeOpacity={0.8} accessibilityRole="button" accessibilityLabel="View photo larger"><AuthImage path={m.photoUrl} style={styles.avatar} /></TouchableOpacity> : <View style={styles.avatar}><Text style={styles.avatarText}>{initials(m.name || m.email || "?")}</Text></View>}
         <View style={{ flex: 1, minWidth: 180 }}>
           <Text style={styles.name} numberOfLines={1}>{m.name || "(no name)"}</Text>
           <Text style={styles.email} numberOfLines={1}>{m.email}</Text>
@@ -690,6 +702,7 @@ function makeStyles(COLORS: ReturnType<typeof useColors>) {
     tilePhoto: { width: 76, height: 76, borderRadius: 38 },
     tileInitials: { backgroundColor: COLORS.pinkLight, alignItems: "center", justifyContent: "center" },
     tileInitialsText: { color: COLORS.primary, fontWeight: "700", fontSize: 22 },
+    statusDot: { position: "absolute", right: 2, bottom: 2, width: 18, height: 18, borderRadius: 9, borderWidth: 3, borderColor: COLORS.surface },
     tileName: { lineHeight: 18, marginTop: 2, fontSize: 14, fontWeight: "700", color: COLORS.text, textAlign: "center" },
     tileBadges: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 4 },
     detailBody: { padding: SPACING.md, gap: SPACING.sm, paddingBottom: 100 },

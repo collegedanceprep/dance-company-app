@@ -3,8 +3,8 @@
 import { Card } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { formatPrice, PACK_PROMO, promoBonusCredits, type DancePackage } from "@/lib/packages"
-import { Check, Gift } from "lucide-react"
+import { formatPrice, PACK_PROMO, promoBonusCredits, promoActive, type DancePackage } from "@/lib/packages"
+import { Check } from "lucide-react"
 import { useState } from "react"
 import { createCheckoutSession } from "@/app/actions/checkout"
 
@@ -33,15 +33,17 @@ export function PackageCard({ pkg }: { pkg: DancePackage }) {
 
       <div className="flex items-center justify-between gap-2">
         <h2 className="font-heading text-xl font-bold">{pkg.name}</h2>
-        <Badge className="shrink-0 bg-primary/15 text-primary hover:bg-primary/20 text-sm px-3 py-1">
-          Save {formatPrice(pkg.savings)}
+        <Badge className={promoActive() ? "shrink-0 border-[1.5px] border-amber-400 bg-green-700 text-white hover:bg-green-700 text-sm px-3 py-1" : "shrink-0 bg-primary/15 text-primary hover:bg-primary/20 text-sm px-3 py-1"}>
+          {promoActive() ? "🎁 " : ""}Save {formatPrice(pkg.savings)}
         </Badge>
       </div>
       <p className="text-sm text-muted-foreground">Hourly privates</p>
       {promoBonusCredits(pkg.id) > 0 ? (
-        <div className="mt-2 inline-flex w-fit items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-900 dark:bg-amber-400/20 dark:text-amber-200">
-          <Gift className="size-3.5" />
-          {PACK_PROMO.label}: +{promoBonusCredits(pkg.id)} free through {PACK_PROMO.endLabel}
+        <div className="mt-2 inline-flex w-fit overflow-hidden rounded-full border-[1.5px] border-amber-400 text-xs font-semibold text-white shadow-sm">
+          <span className="bg-red-600 py-1 pl-3 pr-2.5">🎄 {PACK_PROMO.label}</span>
+          <span className="bg-green-700 py-1 pl-2.5 pr-3">
+            +{promoBonusCredits(pkg.id)} free · thru {PACK_PROMO.endLabel}
+          </span>
         </div>
       ) : null}
 

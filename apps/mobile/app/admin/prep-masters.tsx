@@ -19,6 +19,7 @@ import { useAdmin } from "@/lib/admin-context"
 import { authClient } from "@/lib/auth-client"
 import { getUniversityColor } from "@/lib/university-colors"
 import { SchoolLogo } from "@/components/SchoolLogo"
+import { PhotoViewer } from "@/components/PhotoViewer"
 import { SchoolSelectButton, SchoolDropdown } from "@/components/SchoolFilter"
 import type { AdminWorker, AdminBooking } from "@/lib/admin-types"
 import { PER_PRIVATE, sessionRevenue, SESSION_DURATION_FRACTION } from "@cdp/core"
@@ -253,6 +254,7 @@ function PrepMasterProfile({ worker, bookings, onBack, onSaved, onDeleted }: {
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [infoOpen, setInfoOpen] = useState(false); const [historyOpen, setHistoryOpen] = useState(false)
+  const [photoOpen, setPhotoOpen] = useState(false)
   const [filterMonth, setFilterMonth] = useState(""); const [expandedBooking, setExpandedBooking] = useState<string | null>(null)
 
   const payPerSession = worker.hourlyRate
@@ -342,10 +344,17 @@ function PrepMasterProfile({ worker, bookings, onBack, onSaved, onDeleted }: {
             <Text style={styles.deleteTiny}>{deleting ? "Deleting…" : "Delete PrepMaster"}</Text>
           </TouchableOpacity>
         </View>
+        {worker.photoUrl ? (
+          <PhotoViewer visible={photoOpen} onClose={() => setPhotoOpen(false)}>
+            {(size) => <Image source={{ uri: `${API}${worker.photoUrl}` }} style={{ width: size, height: size, borderRadius: RADIUS.lg }} resizeMode="cover" />}
+          </PhotoViewer>
+        ) : null}
         <View style={styles.section}>
           <TouchableOpacity style={[styles.profileCardHeader, { alignItems: "center" }]} onPress={() => setInfoOpen((v) => !v)} activeOpacity={0.7}>
             {worker.photoUrl ? (
-              <Image source={{ uri: `${API}${worker.photoUrl}` }} style={styles.profilePhoto} />
+              <TouchableOpacity onPress={() => setPhotoOpen(true)} activeOpacity={0.8} accessibilityRole="button" accessibilityLabel="View photo larger">
+                <Image source={{ uri: `${API}${worker.photoUrl}` }} style={styles.profilePhoto} />
+              </TouchableOpacity>
             ) : (
               <View style={[styles.profilePhoto, styles.tileInitials]}><Text style={styles.tileInitialsText}>{initials(worker.name || "?")}</Text></View>
             )}
