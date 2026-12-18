@@ -23,6 +23,14 @@
     {
       "path": "/api/cron/name-backfill",
       "schedule": "0 8 * * *"
+    },
+    {
+      "path": "/api/cron/promo-push",
+      "schedule": "0 17 20,22 12 *"
+    },
+    {
+      "path": "/api/cron/promo-push",
+      "schedule": "0 23 24 12 *"
     }
   ]
 }

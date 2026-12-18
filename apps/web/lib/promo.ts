@@ -42,20 +42,38 @@ export function promoPushMessage() {
   }
 }
 
+/** Scheduled Christmas 2026 reminders, by Eastern calendar date. */
+export type PromoWave = "dec20" | "dec22" | "dec24"
+
+export function waveForDate(at: Date = new Date()): PromoWave | null {
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(at)
+  return ({ "2026-12-20": "dec20", "2026-12-22": "dec22", "2026-12-24": "dec24" } as Record<string, PromoWave>)[day] ?? null
+}
+
+function lastCallMessage() {
+  return {
+    title: "Last call for the Christmas Sale 🎁",
+    body: "Free sessions end tomorrow night! Buy an 8, 12 or 16-pack of privates by Dec 25th and get 1, 2 or 3 free. Tap to see the packs.",
+    data: { type: "promo", route: "/member/plans" },
+  }
+}
+
 /**
  * Sends the promo push to dancer, parent and admin accounts that haven't had it yet. Each person is
  * recorded as sent, so running this again never notifies anyone twice. `dryRun` only counts.
  */
-export async function sendPromoPush(dryRun: boolean) {
+export async function sendPromoPush(dryRun: boolean, wave?: PromoWave) {
   if (!promoActive()) throw new Error("The promo isn't running right now")
-  const key = promoKey()
+  // Each scheduled reminder is recorded separately, so one person can get each of them once.
+  const key = wave ? `${promoKey()}|${wave}` : promoKey()
   const accounts = await promoAccounts()
   const already = new Set((await db.select({ userId: promoNotice.userId }).from(promoNotice)
     .where(and(eq(promoNotice.promoKey, key), isNotNull(promoNotice.pushSentAt)))).map((r) => r.userId))
   const todo = accounts.filter((a) => !already.has(a.id))
   if (dryRun) return { accounts: accounts.length, alreadySent: accounts.length - todo.length, toSend: todo.length, sent: 0, devices: 0 }
 
-  const { usersReached, devices } = await sendPushToUsers(todo.map((a) => a.id), promoPushMessage())
+  const message = wave === "dec24" ? lastCallMessage() : promoPushMessage()
+  const { usersReached, devices } = await sendPushToUsers(todo.map((a) => a.id), message)
   const now = new Date()
   for (const id of usersReached) {
     await db.insert(promoNotice).values({ id: crypto.randomUUID(), userId: id, promoKey: key, pushSentAt: now })
