@@ -42,7 +42,9 @@ export function resendClient() {
   return key ? new Resend(key) : null
 }
 
-const isDeliverable = (email: string) => !email.toLowerCase().endsWith("@privaterelay.appleid.com")
+// Apple relay addresses can't take mass email. Resend rejects a whole send if the list holds a
+// made-up test address (example.com and friends), so those never go on a list.
+const isDeliverable = (email: string) => !/@(privaterelay\.appleid\.com|example\.(com|org|net))$/i.test(email)
 
 type Person = { email: string; name: string }
 
