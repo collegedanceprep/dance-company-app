@@ -20,7 +20,7 @@ export async function GET() {
   catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Failed" }, { status: 400 }) }
 }
 
-// POST: sends the promo push to dancer and parent accounts that haven't had it. Safe to re-run.
+// POST: sends the promo push to dancer, parent and admin accounts that haven't had it. Safe to re-run.
 export async function POST() {
   const denied = await adminOnly()
   if (denied) return denied

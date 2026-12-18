@@ -120,14 +120,14 @@ export const PACKAGES: DancePackage[] = [
  * bonus credits on select packs, granted automatically when the purchase is paid
  * for inside the window. The window is judged by when the Stripe Checkout session
  * was created (when the buyer saw the offer), not when the webhook happened to
- * run. Dec 16 and Jan 1 are both after DST ends, so Eastern is a fixed UTC-5
+ * run. Dec 16 and Dec 26 are both after DST ends, so Eastern is a fixed UTC-5
  * across the whole window. To run a new promo, change the label and dates here.
  */
 export const PACK_PROMO = {
   label: "Christmas Sale",
   startsAt: "2026-12-16T00:00:00-05:00",
-  endsAt: "2027-01-01T00:00:00-05:00", // exclusive: last moment is 11:59:59 PM ET Dec 31
-  endLabel: "Dec 31",
+  endsAt: "2026-12-26T00:00:00-05:00", // exclusive: last moment is 11:59:59 PM ET Dec 25
+  endLabel: "Dec 25",
   bonusByPackId: { "pack-8": 1, "pack-12": 2, "pack-16": 3 } as Record<string, number>,
 }
 
