@@ -27,10 +27,10 @@ export default function PortalLayout() {
   return (
     <>
       <AppTabs tabs={[
-        { name: "index", label: "Dashboard", sf: { default: "house", selected: "house.fill" }, md: "home" },
-        { name: "schedule", label: "Availability", sf: { default: "clock", selected: "clock.fill" }, md: "schedule" },
-        { name: "inbox", label: "Inbox", sf: { default: "tray", selected: "tray.fill" }, md: "inbox", badge: unread },
-        { name: "profile", label: "Profile", sf: { default: "person", selected: "person.fill" }, md: "person" },
+        { name: "index", festive: "home", label: "Dashboard", sf: { default: "house", selected: "house.fill" }, md: "home" },
+        { name: "schedule", festive: "clock", label: "Availability", sf: { default: "clock", selected: "clock.fill" }, md: "schedule" },
+        { name: "inbox", festive: "inbox", label: "Inbox", sf: { default: "tray", selected: "tray.fill" }, md: "inbox", badge: unread },
+        { name: "profile", festive: "profile", label: "Profile", sf: { default: "person", selected: "person.fill" }, md: "person" },
       ]} />
       <WhatsNewHost role="portal" />
     </>

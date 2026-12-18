@@ -19,11 +19,11 @@ export default function MemberTabsLayout() {
   return (
     <>
       <AppTabs tabs={[
-        { name: "index", label: "Home", sf: { default: "house", selected: "house.fill" }, md: "home" },
-        { name: "inbox", label: "Inbox", sf: { default: "tray", selected: "tray.fill" }, md: "inbox", badge: unread },
-        { name: "bookings", label: "Bookings", sf: { default: "calendar", selected: "calendar" }, md: "calendar_month" },
-        { name: "plans", label: "Plans", sf: { default: "shippingbox", selected: "shippingbox.fill" }, md: "inventory_2" },
-        { name: "profile", label: "Profile", sf: { default: "person.crop.circle", selected: "person.crop.circle.fill" }, md: "account_circle" },
+        { name: "index", festive: "home", label: "Home", sf: { default: "house", selected: "house.fill" }, md: "home" },
+        { name: "inbox", festive: "inbox", label: "Inbox", sf: { default: "tray", selected: "tray.fill" }, md: "inbox", badge: unread },
+        { name: "bookings", festive: "calendar", label: "Bookings", sf: { default: "calendar", selected: "calendar" }, md: "calendar_month" },
+        { name: "plans", festive: "plans", label: "Plans", sf: { default: "shippingbox", selected: "shippingbox.fill" }, md: "inventory_2" },
+        { name: "profile", festive: "profile", label: "Profile", sf: { default: "person.crop.circle", selected: "person.crop.circle.fill" }, md: "account_circle" },
       ]} />
       <WhatsNewHost role="member" />
     </>
